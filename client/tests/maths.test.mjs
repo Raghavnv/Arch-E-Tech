@@ -162,3 +162,29 @@ test('another layout gives a different garden', () => {
   const shapes = new Set([1, 2, 3, 4, 5, 6].map(seed => JSON.stringify(garden(els(), DEMO.site, { seed, plotW: 22, plotD: 30 }).trees.map(t => [t.id, t.x, t.y]))));
   assert.ok(shapes.size >= 4, `only ${shapes.size} different layouts`);
 });
+
+test('a block of flats gets a drive into the stilt, shared play, a fire lane, and no private yard', () => {
+  const apt = JSON.parse(readFileSync(new URL('./apartment-ground.json', import.meta.url)));
+  const r = garden(apt.elements, apt.site, { seed: 3, cars: 0, bikes: 0, wall: true });
+  assert.ok(!r.error, r.error);
+  const kinds = r.zones.map(z => z.label);
+  assert.ok(kinds.some(l => /stilt/.test(l)), 'drive into the stilt');
+  assert.ok(kinds.some(l => /Tot-lot/.test(l)), 'shared play');
+  assert.ok(!r.zones.some(z => z.kind === 'utility' || z.kind === 'tulsi'), 'no private drying yard or tulsi');
+  assert.ok(r.checks.some(c => c.name === 'Fire tender access'), 'over 15 m: fire tender access checked');
+  assert.ok(r.checks.some(c => c.name === 'Shared open space'));
+  r.zones.forEach((z, i) => r.zones.slice(i + 1).forEach(q => assert.ok(!overlaps(z, q), `${z.label} overlaps ${q.label}`)));
+});
+
+test('the garden maps back onto the house plan for 3D', async () => {
+  const { toPlan } = await import('../src/utils/landscape.js');
+  const apt = JSON.parse(readFileSync(new URL('./apartment-ground.json', import.meta.url)));
+  const r = garden(apt.elements, apt.site, { seed: 1 });
+  // every house box on the garden plan lands back on its room in the house plan
+  const rooms = apt.elements.filter(e => e.type === 'room');
+  r.house.forEach((b, i) => {
+    const [x, y] = toPlan(r, b.x0, b.y0), [x2, y2] = toPlan(r, b.x1, b.y1);
+    const e = rooms[i], ex = e.left / 20, ey = (e.top - e.height / 2) / 20;
+    assert.ok(Math.abs(Math.min(x, x2) - ex) < 0.01 && Math.abs(Math.min(y, y2) - ey) < 0.01, `${e.name} moved`);
+  });
+});

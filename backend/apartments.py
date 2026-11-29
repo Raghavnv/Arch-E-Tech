@@ -171,7 +171,7 @@ def _flat_no(floor, pos):
 
 
 def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, stilt=True, city=None,
-             lift=None, rng=None):
+             lift=None, rng=None, floor_types=None):
     """A block of flats. plot_w along the road, plot_d away from it (metres); flat_types: one per flat on
     a floor (1 to 4); floors: storeys of flats; stilt: open parking on the ground floor under them.
     Returns {elements, site, building, notes} or raises ValueError with a reason the owner can act on.
@@ -185,6 +185,11 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
         raise ValueError("Choose 1 to 4 flats a floor, each 1, 2 or 3 BHK.")
     floors = max(1, min(8, int(floors)))
     n = len(flat_types)
+    per_floor = [[t.upper().replace(" ", "") for t in ts] for ts in (floor_types or [])][:floors]
+    if any(len(ts) != n or any(t not in TYPES for t in ts) for ts in per_floor):
+        raise ValueError("Every floor needs the same number of flats, each 1, 2 or 3 BHK.")
+    per_floor = per_floor or [flat_types]
+    per_floor += [per_floor[-1]] * (floors - len(per_floor))
     area = plot_w * plot_d
     limits = building_rules.city_limits(city, area)
     sb = limits["setbacks_m"]
@@ -197,6 +202,7 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
     rows = [r for r in (back_row, front_row) if r]
     for row in rows:
         for pos in row:
+          for flat_types in per_floor:
             if not slot_ok(flat_types[pos], bw / len(row), row_d):
                 raise ValueError(f"A {flat_types[pos]} doesn't fit its share of the floor ({bw / len(row):.1f} × {row_d:.1f} m). "
                                  f"Pick smaller flats, fewer a floor, or a bigger plot.")
@@ -210,40 +216,42 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
     notes = []
 
     # ---- the typical floor's flats
-    flats = []                                             # (pos, kind, elements)
-    budget = 0.9 if n <= 2 else 0.6
-    for row, behind in ((back_row, True), (front_row, False)):
-        for i, pos in enumerate(row):
-            sx0, sx1 = W * i / len(row), W * (i + 1) / len(row)
-            sy0, sy1 = (0, zy0) if behind else (zy1, D)
-            line = zy0 if behind else zy1                  # the lobby edge its front door is on
-            best = None
-            for _try in range(8):
-                els = _flat(flat_types[pos], (sx1 - sx0) / U, (sy1 - sy0) / U, rng, budget)
-                if els is None:
+    def make_flats(flat_types):
+        flats = []                                         # (pos, kind, elements)
+        budget = 0.9 if n <= 2 else 0.6
+        for row, behind in ((back_row, True), (front_row, False)):
+            for i, pos in enumerate(row):
+                sx0, sx1 = W * i / len(row), W * (i + 1) / len(row)
+                sy0, sy1 = (0, zy0) if behind else (zy1, D)
+                line = zy0 if behind else zy1                  # the lobby edge its front door is on
+                best = None
+                for _try in range(8):
+                    els = _flat(flat_types[pos], (sx1 - sx0) / U, (sy1 - sy0) / U, rng, budget)
+                    if els is None:
+                        break
+                    if not behind:
+                        rotate(els, 2)                         # door at the top, onto the lobby
+                    fx0, fy0, fx1, fy1 = bbox(els)
+                    shift(els, 0, (line - fy1) if behind else (line - fy0))
+                    door = next((d for d in els if d["type"] == "door" and d.get("angle") == 0 and abs(d["top"] - line) <= 8), None)
+                    if door is None:
+                        continue
+                    lo, hi = sx0 - fx0, sx1 - fx1              # shifts keeping the flat in its slot
+                    d0, d1 = door["left"], door["left"] + door["width"]
+                    s_lo, s_hi = max(lo, 6 - d0), min(hi, (stair_x0 if (lift_front or not behind or not lift) else cx0) - 6 - d1)   # clear of the core
+                    if s_lo > s_hi:
+                        best = best or (els, (lo + hi) / 2, False)
+                        continue
+                    best = (els, max(s_lo, min(s_hi, round((lo + hi) / 2 / 5) * 5)), True)
                     break
-                if not behind:
-                    rotate(els, 2)                         # door at the top, onto the lobby
-                fx0, fy0, fx1, fy1 = bbox(els)
-                shift(els, 0, (line - fy1) if behind else (line - fy0))
-                door = next((d for d in els if d["type"] == "door" and d.get("angle") == 0 and abs(d["top"] - line) <= 8), None)
-                if door is None:
-                    continue
-                lo, hi = sx0 - fx0, sx1 - fx1              # shifts keeping the flat in its slot
-                d0, d1 = door["left"], door["left"] + door["width"]
-                s_lo, s_hi = max(lo, 6 - d0), min(hi, (stair_x0 if (lift_front or not behind or not lift) else cx0) - 6 - d1)   # clear of the core
-                if s_lo > s_hi:
-                    best = best or (els, (lo + hi) / 2, False)
-                    continue
-                best = (els, max(s_lo, min(s_hi, round((lo + hi) / 2 / 5) * 5)), True)
-                break
-            if best is None:
-                raise ValueError(f"No {flat_types[pos]} layout fitted its share of the floor. Try a smaller flat type.")
-            els, dx, ok = best
-            shift(els, dx, 0)
-            if not ok:
-                notes.append(f"One {flat_types[pos]}'s front door lands by the stairs; move it in the Studio.")
-            flats.append((pos, flat_types[pos], els))
+                if best is None:
+                    raise ValueError(f"No {flat_types[pos]} layout fitted its share of the floor. Try a smaller flat type.")
+                els, dx, ok = best
+                shift(els, dx, 0)
+                if not ok:
+                    notes.append(f"One {flat_types[pos]}'s front door lands by the stairs; move it in the Studio.")
+                flats.append((pos, flat_types[pos], els))
+        return flats
 
     # ---- lobby, stairs and lift; walls round the lobby where no flat wall runs
     def core(top, ground=False):
@@ -293,7 +301,10 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
         return {"id": _id("door"), "type": "door", "left": cx0 / 2 - 15, "top": zy1, "width": 30, "height": 5,
                 "angle": 0, "swing": -1, "hinge": 1, "main": True}
 
-    typical = [e for _, _, els in flats for e in els]
+    designs = {}                                           # one design per distinct mix, reused by its floors
+    for ts in per_floor:
+        if tuple(ts) not in designs:
+            designs[tuple(ts)] = make_flats(ts)
     all_els, flat_list, parking_bays = [], [], 0
     for f in range(total_floors):
         top = f == total_floors - 1
@@ -329,6 +340,8 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
                 e["floor"] = 1
             all_els += g
             continue
+        flats = designs[tuple(per_floor[f - (1 if stilt else 0)])]
+        typical = [e for _, _, els in flats for e in els]
         els = copy.deepcopy(typical)
         for e in els:
             e["id"] = _id(e["type"])
@@ -401,3 +414,36 @@ def generate(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, 
                 "parking_needed": need_parking, "checks": checks, "authority": limits["authority"]}
     return {"status": "success", "elements": all_els, "site": site, "building": building, "notes": notes,
             "floors": total_floors, "source": "apartments"}
+
+
+def fit_rules(plot_w, plot_d, facing="S", flat_types=("2BHK", "2BHK"), floors=4, stilt=True, city=None,
+              lift=None, rng=None, floor_types=None):
+    """Like generate, but changes the building until it meets the city's limits: adds stilt parking
+    when there is none, then drops floors until the floor area ratio, height, floor count and parking
+    all pass. Returns generate's result with a 'changes' list saying what was changed."""
+    rng = rng or random.Random()
+    changes = []
+    if not stilt:
+        stilt = True
+        changes.append("Added stilt parking on the ground floor.")
+    keys = ("Floor area ratio", "Height", "Floors", "Parking")
+    start, res, err = floors, None, None
+    for fl in range(int(floors), 0, -1):
+        try:
+            res = generate(plot_w, plot_d, facing, flat_types, fl, stilt, city, lift, rng,
+                           (floor_types or [])[:fl] or None)
+        except ValueError as e:              # taller buildings need wider margins; lower ones may fit
+            err = err or e
+            continue
+        if all(c["status"] == "pass" for c in res["building"]["checks"] if c["name"] in keys):
+            break
+    if res is None:
+        raise err
+    fl = res["building"]["floors"]
+    if fl < start:
+        changes.append(f"Cut from {start} to {fl} floor{'s' if fl > 1 else ''} of flats.")
+    still = [c["name"].lower() for c in res["building"]["checks"] if c["name"] in keys and c["status"] == "fail"]
+    if still:
+        changes.append(f"Even one floor fails on {', '.join(still)}; try fewer or smaller flats a floor.")
+    res["changes"] = changes or ["It already meets the rules."]
+    return res

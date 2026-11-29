@@ -7,7 +7,7 @@ import { isImperial } from '../utils/units';
  * so only those can be picked.
  */
 export const CITIES = ['Typical (NBC)', 'Bengaluru', 'Chennai', 'Hyderabad', 'Mumbai', 'Pune', 'Delhi', 'Jaipur', 'Kochi', 'Chandigarh'];
-export const DEFAULT_BUILDING = { width: '', depth: '', facing: 'S', city: 'Bengaluru', floors: 4, stilt: true, perFloor: 2, types: ['2BHK', '2BHK', '2BHK', '2BHK'] };
+export const DEFAULT_BUILDING = { width: '', depth: '', facing: 'S', city: 'Bengaluru', floors: 4, stilt: true, perFloor: 2, types: ['2BHK', '2BHK', '2BHK', '2BHK'], vary: false, floorTypes: {} };
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 const field = 'mt-1 w-full rounded-lg border border-zinc-800 bg-black px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none';
 
@@ -17,7 +17,16 @@ export function buildingRequest(b) {
   return {
     plot_width_m: m(b.width), plot_depth_m: m(b.depth), facing: b.facing, city: b.city,
     floors: b.floors, stilt: b.stilt, flat_types: b.types.slice(0, b.perFloor),
+    ...(b.vary ? { floor_types: floorMix(b) } : {}),
   };
+}
+
+/** The flats on each floor of flats, bottom first: the typical mix unless a floor was changed. */
+export function floorMix(b) {
+  return Array.from({ length: b.floors }, (_, f) => {
+    const own = b.floorTypes?.[f];
+    return b.types.slice(0, b.perFloor).map((t, i) => own?.[i] || t);
+  });
 }
 
 export default function ApartmentOptions({ value: b, onChange }) {
@@ -104,6 +113,28 @@ export default function ApartmentOptions({ value: b, onChange }) {
             </label>
           ))}
         </div>
+        {b.floors > 1 && (
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+            <input type="checkbox" checked={!!b.vary} onChange={(e) => set({ vary: e.target.checked })} className="accent-indigo-500" />
+            Different flats on some floors
+          </label>
+        )}
+        {b.vary && b.floors > 1 && (
+          <div className="mt-2 space-y-1.5">
+            {floorMix(b).map((mix, f) => (
+              <div key={f} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-16 text-[11px] text-zinc-500">{f === b.floors - 1 ? 'Top' : `Floor ${f + 1}`}</span>
+                {mix.map((t, i) => (
+                  <select key={i} value={t} aria-label={`Floor ${f + 1}, ${slotName(i)}`}
+                    onChange={(e) => { const own = [...mix]; own[i] = e.target.value; set({ floorTypes: { ...b.floorTypes, [f]: own } }); }}
+                    className="rounded-md border border-zinc-800 bg-black px-2 py-1 text-xs text-white focus:border-indigo-500 focus:outline-none">
+                    {['1BHK', '2BHK', '3BHK'].map(o => <option key={o} value={o} disabled={!!fits && !fits[b.perFloor]?.includes(o)}>{o.replace('BHK', ' BHK')}</option>)}
+                  </select>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
         <p className="mt-3 text-[11px] text-zinc-500">
           {!given ? 'Enter the plot to see what fits.' : nothing ? 'No flats fit this plot after setbacks. Try a bigger plot.' : 'Stairs and a lift (from ground + 3) are added at the lobby. Each flat is drawn new every time.'}
         </p>

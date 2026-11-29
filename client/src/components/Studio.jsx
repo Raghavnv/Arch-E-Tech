@@ -19,6 +19,7 @@ import CompareOptions from './CompareOptions';
 import PhotoMatch from './PhotoMatch';
 import LandscapePanel from './LandscapePanel';
 import BuildingPanel from './BuildingPanel';
+import { design } from '../utils/landscape';
 import MaterialScan from './MaterialScan';
 import ShoppingList from './ShoppingList';
 import SolarRain from './SolarRain';
@@ -118,6 +119,8 @@ export default function Studio() {
     return [...prev.filter(el => floorOf(el) !== activeFloor), ...list.map(el => ({ ...el, floor: activeFloor }))];
   });
   const [timeOfDay, setTimeOfDay] = useState(12);
+  // the saved garden, redrawn round the current plan, for the 3D view
+  const garden3D = useMemo(() => (projectSite?.landscape ? design(canvasElements, projectSite, projectSite.landscape) : null), [canvasElements, projectSite]);
   const totalFloors = Math.min(9, Math.max(3, usedFloors + 1));   // one empty floor above, up to 9
   const [isSaving, setIsSaving] = useState(false);
   const [complianceResult, setComplianceResult] = useState(null);
@@ -839,7 +842,19 @@ export default function Studio() {
             }} />
         )}
         {toolPanel === 'trades' && <TradeLists elements={canvasElements} projectName={projectName} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
-        {toolPanel === 'building' && <BuildingPanel building={projectSite?.building} notes={projectSite?.notes || []} onClose={() => setToolPanel(null)} />}
+        {toolPanel === 'building' && <BuildingPanel building={projectSite?.building} notes={projectSite?.notes || []} changes={projectSite?.changes || []}
+          onFix={projectSite?.request ? async () => {
+            const res = await fetch(`${API_URL}/api/ai/generate-building`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...projectSite.request, fit_rules: true }) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.elements) throw new Error(typeof data.detail === 'string' ? data.detail : `The server answered ${res.status}.`);
+            const fl = data.building.floors;
+            const site = { ...projectSite, ...data.site, building: data.building, notes: data.notes || [], changes: data.changes || [],
+              request: { ...projectSite.request, floors: fl, stilt: data.building.stilt, ...(projectSite.request.floor_types ? { floor_types: projectSite.request.floor_types.slice(0, fl) } : {}) } };
+            setCanvasElements(cleanElements(data.elements)); setActiveFloor(1);
+            setProjectSite(site);
+            if (projectId) await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
+          } : null}
+          onClose={() => setToolPanel(null)} />}
         {toolPanel === 'access' && <AccessPanel elements={canvasElements} site={projectSite} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'quake' && <QuakePanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'future' && <FutureFloorPanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
@@ -986,6 +1001,7 @@ export default function Studio() {
               walkthroughMode={walkthroughMode}
               roofStyle={roofStyle}
               facade={projectFacade}
+              garden={garden3D}
             />
           </div>
         )}

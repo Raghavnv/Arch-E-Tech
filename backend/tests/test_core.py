@@ -206,6 +206,25 @@ class Apartments(unittest.TestCase):
         self.assertGreater(sum(e["type"] == "furniture_car" for e in ground), 0)
         self.assertEqual(self.r["building"]["parking_bays"], sum(e["type"] == "furniture_car" for e in ground))
 
+    def test_floors_can_have_different_flats(self):
+        import random
+        r = apartments.generate(20, 26, "S", ["2BHK", "2BHK"], floors=3, stilt=True, city="Bengaluru",
+                                rng=random.Random(5), floor_types=[["2BHK", "2BHK"], ["2BHK", "2BHK"], ["1BHK", "2BHK"]])
+        by = {f["flat"]: f["type"] for f in r["building"]["flats"]}
+        self.assertEqual((by["101"], by["301"], by["302"]), ("2BHK", "1BHK", "2BHK"))
+        with self.assertRaises(ValueError):
+            apartments.generate(20, 26, "S", ["2BHK", "2BHK"], floors=2, floor_types=[["2BHK"]])
+
+    def test_fit_rules_brings_the_building_within_limits(self):
+        import random
+        r = apartments.fit_rules(20, 26, "S", ["2BHK", "2BHK"], floors=8, stilt=False, city="Bengaluru", rng=random.Random(2))
+        b = r["building"]
+        self.assertTrue(b["stilt"])
+        self.assertLess(b["floors"], 8)
+        self.assertTrue(all(c["status"] == "pass" for c in b["checks"] if c["name"] in ("Floor area ratio", "Height", "Floors", "Parking")),
+                        b["checks"])
+        self.assertTrue(any("Cut from 8" in c for c in r["changes"]))
+
     def test_rooms_on_a_floor_do_not_overlap(self):
         rooms = [e for e in self.r["elements"] if e["type"] == "room" and e["floor"] == 2]
         box = lambda e: (e["left"], e["top"] - e["height"] / 2, e["left"] + e["width"], e["top"] + e["height"] / 2)

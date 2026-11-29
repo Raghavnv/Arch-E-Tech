@@ -264,7 +264,7 @@ export default function NewProject() {
                         const data = await res.json().catch(() => ({}));
                         if (!res.ok || !data.elements) throw new Error(typeof data.detail === 'string' ? data.detail : `the server answered ${res.status}`);
                         initialElements = data.elements;
-                        site = { ...data.site, building: data.building, notes: data.notes || [] };
+                        site = { ...data.site, building: data.building, notes: data.notes || [], request: buildingRequest(building) };
                       } catch (err) {
                         setError(`Couldn't design the building: ${err.message}`);
                         setIsGenerating(false);

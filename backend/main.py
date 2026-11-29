@@ -878,6 +878,8 @@ class BuildingRequest(BaseModel):
     stilt: bool = True
     lift: bool | None = None
     city: str | None = None
+    floor_types: list[list[str]] | None = None     # one list per floor of flats, when floors differ
+    fit_rules: bool = False                        # change floors and parking until the rules pass
 
 
 @app.post("/api/ai/building-options")
@@ -896,8 +898,9 @@ def generate_building(req: BuildingRequest):
     if not (6 <= req.plot_width_m <= 120 and 6 <= req.plot_depth_m <= 120):
         raise HTTPException(status_code=400, detail="The plot should be 6 to 120 m each way.")
     try:
-        return apartments.generate(req.plot_width_m, req.plot_depth_m, req.facing, req.flat_types, req.floors,
-                                   req.stilt, req.city, req.lift)
+        make = apartments.fit_rules if req.fit_rules else apartments.generate
+        return make(req.plot_width_m, req.plot_depth_m, req.facing, req.flat_types, req.floors,
+                    req.stilt, req.city, req.lift, floor_types=req.floor_types)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

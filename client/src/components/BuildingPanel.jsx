@@ -1,12 +1,23 @@
-import { Building2, Check, X as XIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Building2, Check, Wand2, X as XIcon } from 'lucide-react';
 import { Panel } from './StudioTools';
 
 /*
  * The block of flats in numbers: every flat with its carpet area, and the building against the
  * city's limits (floor area ratio, height, floors, parking, lift, stairs).
  */
-export default function BuildingPanel({ building: b, notes = [], onClose }) {
+const FIXABLE = ['Floor area ratio', 'Height', 'Floors', 'Parking'];
+
+export default function BuildingPanel({ building: b, notes = [], changes = [], onFix, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   if (!b) return null;
+  const failing = b.checks.filter(c => FIXABLE.includes(c.name) && c.status !== 'pass');
+  const fix = async () => {
+    if (!window.confirm('Redraw the building to meet the rules? Changes you made to the plan will be replaced.')) return;
+    setBusy(true); setErr('');
+    try { await onFix(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
   const types = b.flats.reduce((m, f) => ({ ...m, [f.type]: (m[f.type] || 0) + 1 }), {});
   return (
     <Panel icon={Building2} title="The building" onClose={onClose} wide>
@@ -34,6 +45,14 @@ export default function BuildingPanel({ building: b, notes = [], onClose }) {
           </li>
         ))}
       </ul>
+      {failing.length > 0 && onFix && (
+        <button type="button" onClick={fix} disabled={busy}
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
+          <Wand2 className="h-3.5 w-3.5" />{busy ? 'Redrawing…' : `Fix ${failing.map(c => c.name.toLowerCase()).join(', ')}`}
+        </button>
+      )}
+      {err && <p className="mt-2 text-[11px] text-rose-300">{err}</p>}
+      {changes.length > 0 && <p className="mt-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100">{changes.join(' ')}</p>}
       {notes.map((n, i) => <p key={i} className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">{n}</p>)}
 
       <p className="label-caps mt-4 mb-1.5">Flats</p>

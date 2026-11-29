@@ -12,6 +12,7 @@ import { footprint, slabPieces, outline, roofRects } from '../utils/roofShape';
 import { RoomCeiling, RoomLight } from './Ceilings';
 import { FLOOR_BY_ID, floorTexture3D } from '../utils/floorFinishes';
 import { panelLayout, PANEL_SIZE } from '../utils/solar';
+import Garden3D from './Garden3D';
 
 const SCALE = 0.05; // 1 unit in 2D (px) = 0.05m in 3D (e.g. 100px = 5m)
 const WALL_HEIGHT = 3.0; // 3 meters
@@ -1454,6 +1455,7 @@ export default function Canvas3D({
   roofStyle = 'none',          // 'none' | 'flat' | 'pitched'
   facade = null,               // the front elevation: roof colour, railings
   autoRotate = false,          // the camera circles the house on its own (Overview)
+  garden = null,               // the saved garden design (utils/landscape design()), drawn round the house
   onToggleWalkthrough,
   onToggleCeiling
 }) {
@@ -1470,6 +1472,8 @@ export default function Canvas3D({
   const [showLabels, setShowLabels] = useState(() => { try { return localStorage.getItem('studio_3d_labels') !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem('studio_3d_labels', showLabels ? '1' : '0'); } catch { /* private mode */ } }, [showLabels]);
   const pose = useRef({ x: 0, z: 0, yaw: 0 });
+  const [showGarden, setShowGarden] = useState(true);
+  const gardenOn = !!garden && !garden.error && showGarden;
 
   // Sun calculation using SunCalc
   const date = new Date();
@@ -1537,11 +1541,13 @@ export default function Canvas3D({
           cellSize={0.5}
         />
 
+        {gardenOn && <Garden3D garden={garden} />}
+
         {/* foundation under the whole house */}
-        <mesh position={[bounds.centerX, -0.1, bounds.centerZ]} receiveShadow>
+        {!gardenOn && <mesh position={[bounds.centerX, -0.1, bounds.centerZ]} receiveShadow>
           <boxGeometry args={[bounds.width + 5, 0.2, bounds.depth + 5]} />
           <meshStandardMaterial color="#2a2724" roughness={0.9} />
-        </mesh>
+        </mesh>}
 
         <FacadeContext.Provider value={facade}>
         {/* every storey at its height; lights inside, the roof on the top one */}
@@ -1588,6 +1594,12 @@ export default function Canvas3D({
         <button onClick={() => setShowLabels(v => !v)}
           className={`absolute bottom-20 left-4 z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${showLabels ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>
           {showLabels ? 'Room names on' : 'Room names off'}
+        </button>
+      )}
+      {!walkthroughMode && garden && !garden.error && (
+        <button onClick={() => setShowGarden(v => !v)}
+          className={`absolute bottom-20 left-36 z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${showGarden ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>
+          {showGarden ? 'Garden on' : 'Garden off'}
         </button>
       )}
 

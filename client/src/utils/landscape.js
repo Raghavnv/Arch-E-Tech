@@ -190,7 +190,7 @@ export function housePlacement(elements, site = {}, opts = {}) {
   else door = [ox + hw / 2, oy + hd];
   // north on the plot: the plan's north turned the same way
   const n = turnPt(NORTH[site?.north] || NORTH.up, k);
-  return { W, D, house: boxes, door, north: n, fits: hw <= W && hd <= D, hw, hd, turn: k };
+  return { W, D, house: boxes, door, north: n, fits: hw <= W && hd <= D, hw, hd, turn: k, shift: [ox - mx, oy - my] };
 }
 
 /** Compass name (N, NE, E…) of a direction on the plot. */
@@ -380,6 +380,34 @@ export function design(elements, site, opts = {}) {
     if (spot) add({ kind: 'drive', label: `${bikes} two-wheeler${bikes > 1 ? 's' : ''}`, ...spot }, HARD);
   }
 
+  // ---- 1b. a block of flats: the drive into the stilt, visitor parking, and a clear lane for fire tenders
+  const apt = site?.building && typeof site.building === 'object' ? site.building : null;
+  let stiltDrive = null;
+  if (apt) {
+    const flats = apt.flats_total || 1;
+    const park = house.filter(b => b.kind === 'parking' && hy1 - b.y1 < 0.5);
+    if (park.length && fdep > 0.5) {
+      const x0 = Math.min(...park.map(b => b.x0)), x1 = Math.max(...park.map(b => b.x1));
+      const w = Math.min(x1 - x0, 6), x = Math.abs(x0 - dx) > Math.abs(x1 - dx) ? x0 : x1 - w;
+      stiltDrive = add({ kind: 'drive', label: 'Drive into the stilt parking', x, y: hy1, w, h: D - hy1 }, HARD);
+    } else if (apt.stilt) note('The stilt parking is reached from the side: keep a 3.6 m drive clear along it.', 'warn');
+    const visitors = Math.max(1, Math.round(flats / 10));
+    const vs = fdep >= 5.5 ? findSpot(grid, { x0: 0, y0: hy1, x1: W, y1: D }, Math.min(visitors, 3) * 2.7, 5.5, (x) => -Math.abs(x - (stiltDrive ? stiltDrive.x : 0)), false) : null;
+    if (vs) add({ kind: 'drive', label: `Visitor parking (${Math.min(visitors, 3)})`, ...vs }, HARD);
+    else note(`No room in front for visitor parking (about ${visitors} bay${visitors > 1 ? 's' : ''} for ${flats} flats): mark visitor bays in the stilt.`);
+    if (apt.height_m > 15) {
+      const sides = [['left', yards.left], ['right', yards.right]].map(([k, y]) => [k, y, dims(y)[0]]).sort((a, b) => b[2] - a[2]);
+      const [side, y, w] = sides[0];
+      if (w >= 3.6) {
+        const lw = Math.min(w, 6);
+        add({ kind: 'drive', label: 'Fire tender lane (kept clear)', x: side === 'left' ? y.x1 - lw : y.x0, y: 0, w: lw, h: hy1 }, HARD);
+      }
+      checks.push({ name: 'Fire tender access', status: w >= 6 ? 'pass' : w >= 3.6 ? 'warn' : 'fail',
+        detail: w >= 6 ? 'A 6 m lane runs down the side to the back, kept free of trees and beds.'
+          : w >= 3.6 ? `The widest side margin is ${w.toFixed(1)} m; above 15 m tall the fire service usually wants 6 m.` : `No side margin wide enough for a fire tender (${w.toFixed(1)} m); above 15 m tall one is needed.` });
+    }
+  }
+
   // ---- 2. the path from the gate to the front door (straight, then across)
   const pw = elders ? 1.5 : o.style === 'formal' ? 1.5 : 1.2;
   const px = Math.max(0, Math.min(W - pw, dx - pw / 2));
@@ -405,9 +433,10 @@ export function design(elements, site, opts = {}) {
     }
   }
   const exitX = pathCells.length ? pathCells[pathCells.length - 1].x : px;
-  const gateX = cars && parked ? (driveSide === 'left' ? 0 : W - Math.max(3.6, parked * 2.7)) : exitX - 0.2;
-  const gateW = cars && parked ? Math.max(3.6, Math.min(parked * 2.7, 5.4)) : 1.2;
-  const wicket = cars && parked ? { x: exitX - 0.1, w: pw + 0.2 } : null;
+  const carGate = (cars && parked) || stiltDrive;
+  const gateX = stiltDrive ? stiltDrive.x : cars && parked ? (driveSide === 'left' ? 0 : W - Math.max(3.6, parked * 2.7)) : exitX - 0.2;
+  const gateW = stiltDrive ? Math.max(3.6, stiltDrive.w) : cars && parked ? Math.max(3.6, Math.min(parked * 2.7, 5.4)) : 1.2;
+  const wicket = carGate ? { x: exitX - 0.1, w: pw + 0.2 } : null;
 
   // ---- 3. the low point: recharge pit and rain garden
   const low = { flat: [driveSide === 'left' ? W - 1.5 : 1.5, D - 1.5], road: [W / 2, D - 1], back: [W / 2, 1], left: [1, D / 2], right: [W - 1, D / 2] }[o.slope] || [W / 2, D - 1];
@@ -425,7 +454,7 @@ export function design(elements, site, opts = {}) {
 
   // ---- 4. the drying / utility yard, by the kitchen
   const kit = house.find(b => b.kind === 'utility') || house.find(b => b.kind === 'kitchen');
-  if (o.needs.drying) {
+  if (o.needs.drying && !apt) {
     const [kx, ky] = kit ? [(kit.x0 + kit.x1) / 2, (kit.y0 + kit.y1) / 2] : [W / 2, hy0];
     const s = findSpot(grid, { x0: 0, y0: 0, x1: W, y1: hy1 }, 2, 3, (x, y) => -Math.hypot(x + 1 - kx, y + 1.5 - ky) + (sunny(plotCompass(x + 1, y + 1.5)) || 0) * 0.5);
     if (s) add({ kind: 'utility', label: 'Drying & utility yard', ...s }, HARD);
@@ -439,22 +468,27 @@ export function design(elements, site, opts = {}) {
       const c = compass([x + want[0] / 2 - (hx0 + hx1) / 2, y + want[1] / 2 - (hy0 + hy1) / 2], north);
       return sunny(c) * 3 - (y > hy1 ? 1.5 : 0) + rand() * 0.3;      // the back is more private, the sun matters most
     });
-    if (s) add({ kind: 'kitchen', label: elders ? 'Raised vegetable beds (0.7 m high)' : 'Kitchen garden (raised beds)', ...s, sun: plotCompass(s.x + s.w / 2, s.y + s.h / 2) }, SOFT);
+    if (s) add({ kind: 'kitchen', label: apt ? 'Shared kitchen garden (raised beds)' : elders ? 'Raised vegetable beds (0.7 m high)' : 'Kitchen garden (raised beds)', ...s, sun: plotCompass(s.x + s.w / 2, s.y + s.h / 2) }, SOFT);
     else note('No sunny 2.4 × 3 m spot for vegetables: grow herbs in pots or grow bags on the terrace.');
   }
 
   // ---- 6. play area and seating near the living room
-  const living = house.find(b => b.kind === 'living') || house.find(b => b.kind === 'lounge') || house[0];
+  const living = (apt && house.find(b => b.kind === 'lobby')) || house.find(b => b.kind === 'living') || house.find(b => b.kind === 'lounge') || house[0];
   const [lx, ly] = [(living.x0 + living.x1) / 2, (living.y0 + living.y1) / 2];
   const nearLiving = (x, y, w, h) => -Math.hypot(x + w / 2 - lx, y + h / 2 - ly);
   if (o.needs.seating || o.needs.entertain) {
     const [w, h] = o.needs.entertain ? [4, 5] : [3, 3];
     const s = findSpot(grid, { x0: 0, y0: 0, x1: W, y1: D }, w, h, (x, y, ww, hh) => nearLiving(x, y, ww, hh) * 1.5 - (y > hy1 ? 3 : 0) + rand() * 0.5);
-    if (s) add({ kind: 'seating', label: HOT.has(zone) ? 'Seating under a pergola' : 'Sit-out', ...s }, HARD);
+    if (s) add({ kind: 'seating', label: apt ? "Residents' seating" : HOT.has(zone) ? 'Seating under a pergola' : 'Sit-out', ...s }, HARD);
   }
-  if (o.needs.kids) {
-    const s = findSpot(grid, { x0: 0, y0: 0, x1: W, y1: D }, 3.5, 3.5, (x, y, w, h) => nearLiving(x, y, w, h) - (y + h > D - 1.5 ? 4 : 0) + rand() * 0.5);
-    if (s) add({ kind: 'play', label: 'Play area (soft surface, in view of the living room)', ...s }, SOFT);
+  if (o.needs.kids || (apt && apt.flats_total >= 4)) {
+    const side = apt ? Math.max(3.5, Math.min(6, Math.sqrt(apt.flats_total * 1.5))) : 3.5;
+    const score = (x, y, w, h) => nearLiving(x, y, w, h) - (y + h > D - 1.5 ? 4 : 0) + rand() * 0.5;
+    const whole = { x0: 0, y0: 0, x1: W, y1: D };
+    // a block of flats on narrow margins: a long strip of the same area down a side or across the back
+    const s = findSpot(grid, whole, side, side, score)
+      || (apt ? findSpot(grid, whole, 2.5, Math.ceil(side * side / 2.5 * 4) / 4, score) || findSpot(grid, whole, Math.ceil(side * side / 2.5 * 4) / 4, 2.5, score) : null);
+    if (s) add({ kind: 'play', label: apt ? 'Tot-lot for the residents (soft surface)' : 'Play area (soft surface, in view of the living room)', ...s }, SOFT);
     else note('No 3.5 × 3.5 m play space: a small lawn or the terrace will have to do.');
   }
 
@@ -462,7 +496,7 @@ export function design(elements, site, opts = {}) {
   const ne = [north[0] + (-north[1]), north[1] + north[0]];                // north + east
   const cornerNE = [W / 2 + ne[0] * W, D / 2 + ne[1] * D];
   const toward = (pt) => (x, y, w, h) => -Math.hypot(x + w / 2 - pt[0], y + h / 2 - pt[1]);
-  if (o.needs.tulsi) {
+  if (o.needs.tulsi && !apt) {
     const s = findSpot(grid, { x0: 0, y0: 0, x1: W, y1: D }, 1.2, 1.2, o.vastu ? toward(cornerNE) : toward([dx, dy + 1.5]), false);
     if (s) add({ kind: 'tulsi', label: 'Tulsi platform', ...s }, HARD);
   }
@@ -675,6 +709,10 @@ export function design(elements, site, opts = {}) {
     `${trees.length} tree${trees.length === 1 ? '' : 's'} on a ${Math.round(W * D)} m² plot. Many cities ask for about one for every 100 m² of plot.`);
   chk('Ground that soaks up rain', permeable >= 0.4 ? 'pass' : 'warn', `${Math.round(permeable * 100)} % of the open ground lets rain in${permeable < 0.4 ? '; use permeable pavers on the drive' : ''}.`);
   chk('Rainwater recharge', 'pass', `${zones.filter(z => z.kind === 'pit').length} recharge pit${pits > 1 ? 's' : ''} for ${Math.round(roofM2)} m² of roof, at the low point.`);
+  if (apt) {
+    const shared = area(['lawn', 'play', 'seating', 'bed', 'dry']);
+    chk('Shared open space', shared >= W * D * 0.1 ? 'pass' : 'warn', `${Math.round(shared)} m² of shared green and play space (${Math.round((shared / (W * D)) * 100)} % of the plot); about 10 % is usual for a block of flats.`);
+  }
   if (cars) chk('Parking', parked >= cars ? 'pass' : 'fail', parked >= cars ? `${cars} car${cars > 1 ? 's' : ''} parked inside the plot.` : `Room for ${parked} of ${cars}.`);
   chk('Water', yearL <= harvestL * 0.6 || o.water === 'ample' ? 'pass' : 'warn',
     `The garden needs about ${Math.round(yearL / 1000)} kL a year; the roof collects about ${Math.round(harvestL / 1000)} kL.`);
@@ -700,7 +738,7 @@ export function design(elements, site, opts = {}) {
   else if (zone === 'hd') note('Hot and dry: trees shade the west and south walls, the paving is light-coloured, and beds are mulched against evaporation.');
   else if (zone === 'wh') note('Warm and humid: canopies are kept high so breezes reach the house; hedges are kept off the windward side and drains are generous.');
   if (climate.frost) note('Winter nights can go near freezing: cover tender plants (heliconia, croton) in December and January.');
-  if (site?.building === 'apartments') note('For a block of flats: the setback strips become shared green, trees go along the boundary clear of the parking, and the terrace can take a shared kitchen garden.');
+  if (site?.building) note('For a block of flats: the setback strips become shared green, trees go along the boundary clear of the parking, and the terrace can take a shared kitchen garden.');
 
   // ---- 16. the year's upkeep
   const lawnM = area('lawn'), bedM = area(['bed', 'screen', 'raingarden', 'kitchen']);
@@ -717,7 +755,7 @@ export function design(elements, site, opts = {}) {
   ].filter(c => c.m >= 0).sort((a, b) => a.m - b.m).map(c => ({ month: months[c.m], task: c.task }));
 
   return {
-    W, D, house, door: place.door, north, zones, trees, gate: { x: gateX, w: gateW }, wicket,
+    W, D, house, door: place.door, north, zones, turn: place.turn, shift: place.shift, trees, gate: { x: gateX, w: gateW }, wicket,
     yards: yardCompass, plants: plantList, lawnGrass: lawnGrass?.[1]?.name || null,
     cost: { items, total }, water: { monthly: water, yearL, harvestL, peakDay: Math.round(peakDay) },
     upkeep: { hours, calendar }, checks, notes, climate: { ...climate, name: ZONE_NAMES[zone] },
@@ -727,4 +765,15 @@ export function design(elements, site, opts = {}) {
     },
     options: o,
   };
+}
+
+/** A point on the garden plan (plot metres, road at the bottom) in the house plan's metres. */
+export function toPlan(g, x, y) {
+  return turnPt([x - g.shift[0], y - g.shift[1]], (4 - g.turn) % 4);
+}
+
+/** A rectangle on the garden plan as {x0, y0, x1, y1} in the house plan's metres. */
+export function rectToPlan(g, x, y, w, h) {
+  const a = toPlan(g, x, y), b = toPlan(g, x + w, y + h);
+  return { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
 }
