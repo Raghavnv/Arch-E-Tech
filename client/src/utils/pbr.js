@@ -15,6 +15,7 @@ export const PBR_SETS = {
   wood_floor: 2.0, herringbone_parquet: 1.8, marble_01: 2.4, marble_tiles: 1.2, large_floor_tiles_02: 1.6,
   terrazzo_tiles: 1.2, terracotta_floor_tiles: 1.2, white_plaster_02: 2.0, rough_linen: 0.5, brown_leather: 0.7,
   oak_veneer_01: 0.9, walnut_veneer: 0.9, brushed_concrete: 2.5, granite_tile: 1.2,
+  white_stucco: 2.5, clay_roof_tiles_02: 2.0, grey_roof_tiles: 2.0, leafy_grass: 3.0, interlocking_concrete_pavers: 1.5, stone_pavers: 2.0,
 };
 
 const loader = new THREE.TextureLoader();

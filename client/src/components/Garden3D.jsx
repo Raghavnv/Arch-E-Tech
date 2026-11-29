@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { rectToPlan, toPlan } from '../utils/landscape';
+import { usePBR } from '../utils/pbr';
 
 /*
  * The saved garden in the 3D view: the plot, every zone as a surface (lawn, paving, beds, hedges,
@@ -7,28 +8,29 @@ import { rectToPlan, toPlan } from '../utils/landscape';
  * straight to 3D metres (x across, z down the plan), the same as the house.
  */
 const LOOK = {
-  lawn: { color: '#4f8a3c', h: 0.03 },
+  lawn: { color: '#4f8a3c', h: 0.03, set: 'leafy_grass', tint: '#c8d8b0' },
   dry: { color: '#bfae8e', h: 0.04 },
   bed: { color: '#3a5a2c', h: 0.12, shrubs: true },
   screen: { color: '#2f5426', h: 1.6 },
   kitchen: { color: '#6b4a2f', h: 0.45, shrubs: true },
   raingarden: { color: '#3d6b56', h: 0.02, shrubs: true },
-  drive: { color: '#77736c', h: 0.05 },
-  path: { color: '#c9bfae', h: 0.06 },
-  paving: { color: '#a59c8d', h: 0.05 },
-  utility: { color: '#9a958c', h: 0.05 },
-  seating: { color: '#b49a7a', h: 0.08, pergola: true },
+  drive: { color: '#77736c', h: 0.05, set: 'interlocking_concrete_pavers', tint: '#d9d4cc' },
+  path: { color: '#c9bfae', h: 0.06, set: 'stone_pavers', tint: '#ffffff' },
+  paving: { color: '#a59c8d', h: 0.05, set: 'stone_pavers', tint: '#e9e3d9' },
+  utility: { color: '#9a958c', h: 0.05, set: 'interlocking_concrete_pavers', tint: '#cfcac2' },
+  seating: { color: '#b49a7a', h: 0.08, pergola: true, set: 'stone_pavers', tint: '#f1e6d4' },
   play: { color: '#b0543f', h: 0.06 },
   pit: { color: '#2b2b2b', h: 0.07 },
   tulsi: { color: '#d8c7a6', h: 0.75 },
   feature: { color: '#3d7fa8', h: 0.35 },
 };
 
-function Box({ x0, y0, x1, y1, h, color, y = 0 }) {
+function Box({ x0, y0, x1, y1, h, color, y = 0, set, tint }) {
+  const maps = usePBR(set, Math.max(0.05, x1 - x0), Math.max(0.05, y1 - y0));
   return (
     <mesh position={[(x0 + x1) / 2, y + h / 2, (y0 + y1) / 2]} castShadow={h > 0.3} receiveShadow>
       <boxGeometry args={[Math.max(0.05, x1 - x0), h, Math.max(0.05, y1 - y0)]} />
-      <meshStandardMaterial color={color} roughness={0.95} />
+      {maps ? <meshStandardMaterial {...maps} color={tint || '#ffffff'} roughness={1} /> : <meshStandardMaterial color={color} roughness={0.95} />}
     </mesh>
   );
 }
@@ -103,7 +105,7 @@ export default function Garden3D({ garden: g, holes = [] }) {
         const look = LOOK[z.kind] || { color: '#777', h: 0.05 };
         return (
           <group key={i}>
-            <Box {...z} h={look.h} color={look.color} />
+            <Box {...z} h={look.h} color={look.color} set={look.set} tint={look.tint} />
             {look.pergola && [[z.x0, z.y0], [z.x1, z.y0], [z.x0, z.y1], [z.x1, z.y1]].map(([x, y], k) => (
               <Box key={k} x0={x - 0.08 + (x === z.x1 ? -0.1 : 0.1)} x1={x + 0.08 + (x === z.x1 ? -0.1 : 0.1)} y0={y - 0.08 + (y === z.y1 ? -0.1 : 0.1)} y1={y + 0.08 + (y === z.y1 ? -0.1 : 0.1)} h={2.4} color="#6e5844" />
             ))}

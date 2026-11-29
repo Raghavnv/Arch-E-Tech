@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo, createContext, useContext } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Grid, PointerLockControls, Html } from '@react-three/drei';
+import { OrbitControls, Grid, PointerLockControls, Html, Sky } from '@react-three/drei';
 import SafeEnvironment from './SafeEnvironment';
 import * as SunCalc from 'suncalc';
 import { Eye, Layers, Compass, Maximize2, X } from 'lucide-react';
@@ -221,12 +221,16 @@ function useProcessedArchitecture(elements) {
  */
 const TILE_PER_M = 1;          // face finishes get their texture per metre; UVs are in metres
 
-function WallMaterial({ matProps }) {
+function WallMaterial({ matProps, grain = 'stucco' }) {
   const { key, ...props } = matProps;
-  // painted walls get the fine bumps of real plaster, so light rakes across them
-  const plaster = useSharedPBR('white_plaster_02', 2, 2);
-  if (!props.map && plaster?.normalMap) {
-    return <meshStandardMaterial key={`${key}-plaster`} {...props} normalMap={plaster.normalMap} normalScale={[0.35, 0.35]} />;
+  // painted walls get real plaster bumps, so light rakes across them: a sand-faced render on the wall
+  // body (what the outside of the house shows), smooth trowelled plaster where a room's paint goes
+  const fine = useSharedPBR('white_plaster_02', 0.5, 0.5);
+  const stucco = useSharedPBR('white_stucco', 2, 1);
+  const set = grain === 'fine' ? fine : stucco;
+  if (!props.map && set?.normalMap) {
+    return <meshStandardMaterial key={`${key}-${grain}`} {...props} normalMap={set.normalMap} roughnessMap={set.roughnessMap}
+      normalScale={grain === 'fine' ? [0.25, 0.25] : [0.45, 0.45]} roughness={1} />;
   }
   return <meshStandardMaterial key={key} {...props} />;
 }
@@ -368,7 +372,7 @@ function FaceFinish({ wall, side, s0, s1, y0, y1, finish, onPaint }) {
   return (
     <mesh geometry={geo} position={[x0 + sc * ux + nx * off, (y0 + y1) / 2, z0 + sc * uz + nz * off]} rotation={[0, rotY, 0]}
       receiveShadow onClick={(e) => { e.stopPropagation(); if (e.delta <= 4) onPaint?.(id, side); }}>
-      <WallMaterial matProps={matProps} />
+      <WallMaterial matProps={matProps} grain="fine" />
     </mesh>
   );
 }
@@ -473,7 +477,7 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
           <group position={[-opLen / 2 + jambWidth, 0, 0]} rotation={[0, 0.55, 0]}>
             <mesh position={[(opLen - jambWidth * 2) / 2, DOOR_HEIGHT / 2, 0]} castShadow>
               <boxGeometry args={[opLen - jambWidth * 2, DOOR_HEIGHT - 0.02, 0.04]} />
-              <meshStandardMaterial color="#3e2723" roughness={0.6} />
+              <DoorLeafMaterial />
             </mesh>
             {/* Elegant metallic handle */}
             <mesh position={[opLen * 0.8, 1.0, 0.04]} castShadow>
@@ -1030,7 +1034,7 @@ function CeilingsAndLights({ rooms, holes, isDay, withCeiling }) {
       {withCeiling && cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind) && !(r.ceiling?.style && r.ceiling.style !== 'plain')).map(roomRect), holes).map((p, i) => (
         <mesh key={`c-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.04, p.z + p.d / 2]} receiveShadow>
           <boxGeometry args={[p.w, 0.08, p.d]} />
-          <meshStandardMaterial color={rooms.find(r => { const q = roomRect(r); return p.x >= q.x - 0.01 && p.z >= q.z - 0.01 && p.x + p.w <= q.x + q.w + 0.01 && p.z + p.d <= q.z + q.d + 0.01; })?.ceiling?.color || '#f3f1ed'} roughness={0.9} />
+          <CeilingMaterial color={rooms.find(r => { const q = roomRect(r); return p.x >= q.x - 0.01 && p.z >= q.z - 0.01 && p.x + p.w <= q.x + q.w + 0.01 && p.z + p.d <= q.z + q.d + 0.01; })?.ceiling?.color || '#f3f1ed'} />
         </mesh>
       ))}
       {rooms.filter(r => !OPEN_AIR.has(r.kind) && r.ceiling?.style && r.ceiling.style !== 'plain').map((r, i) => (
@@ -1061,8 +1065,30 @@ function hipGeometry(w, d, h) {
   ];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(2), 3));
+  // texture coordinates in metres on each slope: u along the eave, v up the slope, so tile courses run level
+  const uv = [];
+  tris.forEach(t => {
+    const [a, b, c2] = t.map(p => new THREE.Vector3(...p));
+    const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c2.clone().sub(a)).normalize();
+    const flat = Math.abs(n.y) > 0.999;
+    const u = flat ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-n.z, 0, n.x).normalize();
+    const v = flat ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3().crossVectors(n, u).normalize();
+    t.forEach(p => { const q = new THREE.Vector3(...p); uv.push(q.dot(u) / ROOF_TILE_M, q.dot(v) / ROOF_TILE_M); });
+  });
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+const ROOF_TILE_M = 2.0;
+
+/** Real roof tiles: terracotta for warm roof colours, slate-grey otherwise, tinted toward the chosen colour. */
+function useRoofMaterial(color) {
+  const c = new THREE.Color(color), hsl = {};
+  c.getHSL(hsl);
+  const clay = hsl.h < 0.12 && hsl.s > 0.25;
+  const set = useSharedPBR(clay ? 'clay_roof_tiles_02' : 'grey_roof_tiles', 1, 1);
+  const tint = clay ? '#ffffff' : `#${c.clone().lerp(new THREE.Color('#ffffff'), 0.55).getHexString()}`;
+  return set ? { ...set, color: tint, roughness: 0.9 } : { color, roughness: 0.75 };
 }
 
 function HipRoof({ rect, eave, pitch }) {
@@ -1070,9 +1096,10 @@ function HipRoof({ rect, eave, pitch }) {
   const w = rect.w + eave * 2, d = rect.d + eave * 2;
   const h = Math.min(3.4, (Math.min(w, d) / 2) * pitch);
   const geo = useMemo(() => hipGeometry(w, d, h), [w, d, h]);
+  const roofMat = useRoofMaterial(roofColor);
   return (
     <mesh geometry={geo} position={[rect.x + rect.w / 2, 0, rect.z + rect.d / 2]} castShadow receiveShadow>
-      <meshStandardMaterial color={roofColor} roughness={0.75} flatShading side={THREE.DoubleSide} />
+      <meshStandardMaterial {...roofMat} flatShading side={THREE.DoubleSide} />
     </mesh>
   );
 }
@@ -1112,6 +1139,8 @@ const WALL_OUTSIDE = 0.2;   // walls are 0.4 m thick on the room outline: their 
  *  the outer walls, or hipped roofs over the wings, meeting in valleys, with short eaves. */
 function Roof({ rooms, style }) {
   const parapet = useContext(FacadeContext)?.parapet || '#cfc8bd';
+  const concrete = useSharedPBR('brushed_concrete', 4, 4);
+  const stucco = useSharedPBR('white_stucco', 2, 1);
   const rects = useMemo(() => rooms.map(roomRect), [rooms]);
   const fp = useMemo(() => footprint(rects, WALL_OUTSIDE), [rects]);
   const flat = useMemo(() => (style === 'flat' ? { slab: slabPieces(fp), edges: outline(fp) } : null), [fp, style]);
@@ -1124,7 +1153,7 @@ function Roof({ rooms, style }) {
         {flat.slab.map((p, i) => (
           <mesh key={i} position={[p.x + p.w / 2, WALL_HEIGHT + 0.12, p.z + p.d / 2]} castShadow receiveShadow>
             <boxGeometry args={[p.w, 0.24, p.d]} />
-            <meshStandardMaterial color="#b9b2a6" roughness={0.9} />
+            <meshStandardMaterial {...(concrete || {})} color="#cfc9bf" roughness={0.95} />
           </mesh>
         ))}
         {flat.edges.map(({ a, b, out }, i) => {
@@ -1135,7 +1164,7 @@ function Roof({ rooms, style }) {
           return (
             <mesh key={`p-${i}`} position={[x, WALL_HEIGHT + 0.24 + ph / 2, z]} castShadow>
               <boxGeometry args={horiz ? [len, ph, t] : [t, ph, len]} />
-              <meshStandardMaterial color={parapet} roughness={0.9} />
+              <meshStandardMaterial color={parapet} roughness={0.95} normalMap={stucco?.normalMap} normalScale={[0.6, 0.6]} />
             </mesh>
           );
         })}
@@ -1174,6 +1203,7 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       {rooms.filter(r => r.kind === 'ramp').map((r, i) => <CarRamp key={r.id || i} room={r} />)}
       {rooms.filter(r => r.kind === 'carlift').map((r, i) => <CarLift key={r.id || i} room={r} />)}
       {wallData.map(wall => <ArchitecturalWall key={wall.id} wall={wall} onPaint={onPaint} rooms={roomRects} />)}
+      <Skirting rooms={rooms} doors={elements.filter(e => e && e.type === 'door')} />
       {standaloneOpenings.map((op, i) => <StandaloneOpening key={op.id || i} el={op} />)}
       {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} />)}
       {stairs.map((item, i) => <ProceduralStairs key={item.id || i} el={item} />)}
@@ -1184,7 +1214,7 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       {!isTop && cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind)).map(roomRect), holesAbove).map((p, i) => (
         <mesh key={`t-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1, p.z + p.d / 2]} castShadow receiveShadow>
           <boxGeometry args={[p.w + 0.2, 0.2, p.d + 0.2]} />
-          <meshStandardMaterial color="#cfc8bd" roughness={0.9} />
+          <CeilingMaterial color="#efece6" />
         </mesh>
       ))}
       {isTop && <Roof rooms={rooms.filter(r => !OPEN_AIR.has(r.kind))} style={roofStyle} />}
@@ -1533,6 +1563,16 @@ export default function Canvas3D({
   useEffect(() => { try { localStorage.setItem('studio_3d_labels', showLabels ? '1' : '0'); } catch { /* private mode */ } }, [showLabels]);
   const pose = useRef({ x: 0, z: 0, yaw: 0 });
   const [showGarden, setShowGarden] = useState(true);
+  // a 1 m paved walk round the ground floor's outline (grass beyond it)
+  const apronPieces = useMemo(() => {
+    const gr = (levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'room').map(roomRect);
+    return gr.length ? slabPieces(footprint(gr, 1.2)) : [];
+  }, [levels]);
+  // the plinth: a stone band along the foot of the outside walls
+  const plinthEdges = useMemo(() => {
+    const gr = (levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'room' && !OPEN_AIR.has(e.kind)).map(roomRect);
+    return gr.length ? outline(footprint(gr, WALL_OUTSIDE + 0.03)) : [];
+  }, [levels]);
   const [doorsOn, setDoorsOn] = useState(true);
   // how much the picture is worked: High (soft contact shadows, glow, film tone), Balanced, Fast (old laptops, phones)
   const [quality, setQuality] = useState(() => { try { return localStorage.getItem('studio_3d_quality') || 'high'; } catch { return 'high'; } });
@@ -1584,7 +1624,9 @@ export default function Canvas3D({
         shadows="soft"
       >
         <color attach="background" args={[bg]} />
-        <fog attach="fog" args={[bg, span * 4, span * 12]} />
+        {isDay && !still && <Sky sunPosition={[sunX, sunY, sunZ]} distance={4500} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} mieDirectionalG={0.82} />}
+        <fog attach="fog" args={[isDay ? '#c6d2dc' : bg, span * 5, span * 16]} />
+        {quality !== 'fast' && <Ground holes={rampHoles} center={[bounds.centerX, bounds.centerZ]} />}
 
         {/* sky and ground bounce, then the sun with shadows sized to the house */}
         <hemisphereLight args={[isDay ? '#dfe8f5' : '#22304f', isDay ? '#6b5a48' : '#0b0b10', isDay ? 0.55 : 0.12]} />
@@ -1609,7 +1651,7 @@ export default function Canvas3D({
         <SafeEnvironment preset={isDay ? "city" : "night"} environmentIntensity={isDay ? 0.55 : 0.3} />
 
         {/* Ground grid */}
-        {!still && <Grid
+        {!still && quality === 'fast' && <Grid
           infiniteGrid
           fadeDistance={120}
           sectionColor="#27272a"
@@ -1621,12 +1663,11 @@ export default function Canvas3D({
         {gardenOn && <Garden3D garden={garden} holes={rampHoles} />}
 
         {/* foundation under the whole house */}
-        {!gardenOn && cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], rampHoles).map((p, i) => (
-          <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow>
-            <boxGeometry args={[p.w, 0.2, p.d]} />
-            <meshStandardMaterial color="#2a2724" roughness={0.9} />
-          </mesh>
-        ))}
+        {!gardenOn && (quality === 'fast'
+          ? cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], rampHoles).map((p, i) => (
+            <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow><boxGeometry args={[p.w, 0.2, p.d]} /><meshStandardMaterial color="#2a2724" roughness={0.9} /></mesh>))
+          : cutAll(apronPieces, rampHoles).map((p, i) => <Apron key={i} p={p} />))}
+        {quality !== 'fast' && <Plinth edges={plinthEdges} doors={(levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'door')} />}
 
         <FacadeContext.Provider value={facade}>
         <DoorsContext.Provider value={doorsOn}>
@@ -1935,4 +1976,129 @@ function CarLift({ room }) {
       ))}
     </group>
   );
+}
+
+
+// =================================================================
+// GROUND: grass to the horizon round the house, paving round its plinth
+// =================================================================
+/** Grass round the house (a ramp's hole left open), out far enough to meet the haze. */
+function Ground({ holes = [], center = [0, 0] }) {
+  const size = 240;
+  const pieces = useMemo(() => cutAll([{ x: center[0] - size / 2, z: center[1] - size / 2, w: size, d: size }], holes), [holes, center]);
+  return pieces.map((p, i) => <GrassPiece key={i} p={p} />);
+}
+
+function GrassPiece({ p }) {
+  const maps = usePBR('leafy_grass', p.w, p.d);
+  return (
+    <mesh position={[p.x + p.w / 2, -0.035, p.z + p.d / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[p.w, p.d]} />
+      {maps ? <meshStandardMaterial {...maps} color="#b9c9a0" roughness={1} envMapIntensity={0.4} /> : <meshStandardMaterial color="#5f7a45" roughness={1} />}
+    </mesh>
+  );
+}
+
+/** The paved apron round the plinth. */
+function Apron({ p }) {
+  const maps = usePBR('stone_pavers', p.w, p.d);
+  return (
+    <mesh position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow>
+      <boxGeometry args={[p.w, 0.2, p.d]} />
+      {maps ? <meshStandardMaterial {...maps} color="#f2efe9" roughness={1} /> : <meshStandardMaterial color="#8d877e" roughness={0.9} />}
+    </mesh>
+  );
+}
+
+
+/** A door leaf in real walnut veneer, grain running up the door. */
+function DoorLeafMaterial() {
+  const veneer = useSharedPBR('walnut_veneer', 1, 2.4);
+  return veneer ? <meshStandardMaterial {...veneer} color="#d9c2ad" roughness={0.8} /> : <meshStandardMaterial color="#3e2723" roughness={0.6} />;
+}
+
+/** Skirting boards round every room's walls, broken at the doorways: the detail that makes a room read as built. */
+function Skirting({ rooms, doors }) {
+  const pieces = useMemo(() => {
+    const out = [];
+    const H = 0.1, T = 0.015, inset = 0.2 + T / 2;             // walls are 0.4 m: their face is 0.2 m off the line
+    const gaps = doors.map(d => {
+      const a = ((d.angle || 0) * Math.PI) / 180, L = (d.width || 0) * SCALE;
+      const x0 = (d.left || 0) * SCALE, z0 = (d.top || 0) * SCALE;
+      return { x0: Math.min(x0, x0 + L * Math.cos(a)), x1: Math.max(x0, x0 + L * Math.cos(a)), z0: Math.min(z0, z0 + L * Math.sin(a)), z1: Math.max(z0, z0 + L * Math.sin(a)) };
+    });
+    rooms.forEach(r => {
+      if (OPEN_AIR.has(r.kind) || ['parking', 'staircase', 'lift', 'hallway'].includes(r.kind)) return;
+      const q = roomRect(r);
+      const sides = [
+        { h: true, c: q.z, lo: q.x, hi: q.x + q.w, n: 1 }, { h: true, c: q.z + q.d, lo: q.x, hi: q.x + q.w, n: -1 },
+        { h: false, c: q.x, lo: q.z, hi: q.z + q.d, n: 1 }, { h: false, c: q.x + q.w, lo: q.z, hi: q.z + q.d, n: -1 },
+      ];
+      sides.forEach(sd => {
+        const lo0 = sd.lo + inset, hi0 = sd.hi - inset;
+        const cuts = gaps.filter(g => (sd.h ? Math.abs((g.z0 + g.z1) / 2 - sd.c) < 0.3 && g.x1 - g.x0 > 0.2 : Math.abs((g.x0 + g.x1) / 2 - sd.c) < 0.3 && g.z1 - g.z0 > 0.2))
+          .map(g => (sd.h ? [g.x0 - 0.05, g.x1 + 0.05] : [g.z0 - 0.05, g.z1 + 0.05])).sort((a, b) => a[0] - b[0]);
+        let at = lo0;
+        for (const [a, b] of [...cuts, [hi0, hi0]]) {
+          const e = Math.min(a, hi0);
+          if (e - at > 0.1) {
+            const mid = (at + e) / 2, len = e - at, off = sd.c + sd.n * inset;
+            out.push(sd.h ? { x: mid, z: off, w: len, d: T } : { x: off, z: mid, w: T, d: len });
+          }
+          at = Math.max(at, b);
+        }
+      });
+    });
+    return out;
+  }, [rooms, doors]);
+  return pieces.map((p, i) => (
+    <mesh key={i} position={[p.x, 0.05 + 0.025, p.z]} receiveShadow>
+      <boxGeometry args={[p.w, 0.1, p.d]} />
+      <meshStandardMaterial color="#f1eee8" roughness={0.45} />
+    </mesh>
+  ));
+}
+
+
+/** A plastered ceiling: off-white with the faint texture of a trowelled finish. */
+function CeilingMaterial({ color = '#f3f1ed' }) {
+  const fine = useSharedPBR('white_plaster_02', 1.5, 1.5);
+  return <meshStandardMaterial color={color} roughness={0.95} normalMap={fine?.normalMap} normalScale={[0.2, 0.2]} />;
+}
+
+
+/** A 0.45 m plinth band round the base of the house, standing just proud of the render, open at doorways. */
+function Plinth({ edges, doors = [] }) {
+  const concrete = useSharedPBR('brushed_concrete', 2, 0.4);
+  const pieces = useMemo(() => {
+    const spans = doors.map(d => {
+      const a = ((d.angle || 0) * Math.PI) / 180, L = (d.width || 0) * SCALE, x = (d.left || 0) * SCALE, z = (d.top || 0) * SCALE;
+      return { h: Math.abs(Math.sin(a)) < 0.5, x0: Math.min(x, x + L * Math.cos(a)), x1: Math.max(x, x + L * Math.cos(a)), z0: Math.min(z, z + L * Math.sin(a)), z1: Math.max(z, z + L * Math.sin(a)) };
+    });
+    const out = [];
+    edges.forEach(({ a, b, out: o }) => {
+      const horiz = a[1] === b[1];
+      const lo = horiz ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]), hi = horiz ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]);
+      const line = horiz ? a[1] : a[0];
+      const cuts = spans.filter(sp => sp.h === horiz && Math.abs((horiz ? (sp.z0 + sp.z1) / 2 : (sp.x0 + sp.x1) / 2) - line) < 0.45)
+        .map(sp => (horiz ? [sp.x0 - 0.05, sp.x1 + 0.05] : [sp.z0 - 0.05, sp.z1 + 0.05])).sort((p, q) => p[0] - q[0]);
+      let at = lo - 0.03;
+      for (const [c0, c1] of [...cuts, [hi + 0.03, hi + 0.03]]) {
+        if (c0 - at > 0.05) out.push({ horiz, line, o, from: at, to: Math.min(c0, hi + 0.03) });
+        at = Math.max(at, c1);
+      }
+    });
+    return out;
+  }, [edges, doors]);
+  const t = 0.06;
+  return pieces.map((p, i) => {
+    const len = p.to - p.from, mid = (p.from + p.to) / 2;
+    const x = p.horiz ? mid : p.line - p.o[0] * (t / 2), z = p.horiz ? p.line - p.o[1] * (t / 2) : mid;
+    return (
+      <mesh key={i} position={[x, 0.225, z]} castShadow receiveShadow>
+        <boxGeometry args={p.horiz ? [len, 0.45, t] : [t, 0.45, len]} />
+        {concrete ? <meshStandardMaterial {...concrete} color="#d8d3cb" roughness={1} /> : <meshStandardMaterial color="#b9b3aa" roughness={0.9} />}
+      </mesh>
+    );
+  });
 }
