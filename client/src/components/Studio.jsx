@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { 
   Menu, MousePointer2, Box, Home, PenTool, LayoutTemplate, 
   Settings, Save, FileText, ChevronRight, Calculator, CheckCircle, 
-  AlertTriangle, X, Maximize, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine 
+  AlertTriangle, X, Maximize, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2 
 } from 'lucide-react';
 import Canvas2D from './Canvas2D';
 import Canvas3D from './Canvas3D';
@@ -17,6 +17,8 @@ import FittedModal from './FittedModal';
 import FacadeModal from './FacadeModal';
 import CompareOptions from './CompareOptions';
 import PhotoMatch from './PhotoMatch';
+import LandscapePanel from './LandscapePanel';
+import BuildingPanel from './BuildingPanel';
 import MaterialScan from './MaterialScan';
 import ShoppingList from './ShoppingList';
 import SolarRain from './SolarRain';
@@ -83,6 +85,7 @@ export default function Studio() {
   const [facadeOpen, setFacadeOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [gardenOpen, setGardenOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   // the first-run tour: the first time the Studio opens, and whenever the demo house opens (?tour=1)
@@ -115,7 +118,7 @@ export default function Studio() {
     return [...prev.filter(el => floorOf(el) !== activeFloor), ...list.map(el => ({ ...el, floor: activeFloor }))];
   });
   const [timeOfDay, setTimeOfDay] = useState(12);
-  const totalFloors = 3;
+  const totalFloors = Math.min(9, Math.max(3, usedFloors + 1));   // one empty floor above, up to 9
   const [isSaving, setIsSaving] = useState(false);
   const [complianceResult, setComplianceResult] = useState(null);
   
@@ -836,6 +839,7 @@ export default function Studio() {
             }} />
         )}
         {toolPanel === 'trades' && <TradeLists elements={canvasElements} projectName={projectName} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
+        {toolPanel === 'building' && <BuildingPanel building={projectSite?.building} notes={projectSite?.notes || []} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'access' && <AccessPanel elements={canvasElements} site={projectSite} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'quake' && <QuakePanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'future' && <FutureFloorPanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
@@ -1177,6 +1181,10 @@ export default function Studio() {
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setScanOpen(true) },
           { id: 'compare', icon: Columns3, label: 'Compare options', desc: 'Versions side by side; the client votes', disabled: !projectId,
             onClick: () => setCompareOpen(true) },
+          { id: 'garden', icon: Trees, label: 'Garden & landscape', desc: 'Drive, lawn, trees, kitchen garden and planting round the house, costed',
+            disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setGardenOpen(true) },
+          ...(projectSite?.building ? [{ id: 'building', icon: Building2, label: 'The building', desc: 'Flats, floor area ratio, parking and the rules', active: toolPanel === 'building',
+            onClick: () => setToolPanel(t => (t === 'building' ? null : 'building')) }] : []),
           { id: 'fitted', icon: ChefHat, label: 'Kitchen & wardrobes', desc: 'Modular kitchen and fitted wardrobes', disabled: !canvasElements.some(e => e.type === 'room'),
             onClick: () => setFittedOpen(true) },
           { id: 'import', icon: FileUp, label: 'Import plan', desc: 'Trace a drawing into this floor',
@@ -1365,6 +1373,13 @@ export default function Studio() {
         }} />}
       {scanOpen && <MaterialScan projectId={projectId} apiUrl={API_URL} elements={canvasElements} setElements={(els) => setCanvasElements(cleanElements(els))}
         materials={projectMaterials} setMaterials={setProjectMaterials} onClose={() => setScanOpen(false)} />}
+      {gardenOpen && <LandscapePanel elements={canvasElements} site={projectSite} onClose={() => setGardenOpen(false)}
+        onSave={projectId ? async (landscape) => {
+          const site = { ...(projectSite || {}), landscape };
+          const res = await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
+          if (!res.ok) throw new Error(`Couldn't save (${res.status}).`);
+          setProjectSite(site);
+        } : null} />}
       {photoOpen && <PhotoMatch elements={canvasElements} setElements={(els) => setCanvasElements(cleanElements(els))} onClose={() => setPhotoOpen(false)} />}
       {facadeOpen && <FacadeModal elements={canvasElements} facade={projectFacade} onClose={() => setFacadeOpen(false)}
         onSave={saveFacade} />}

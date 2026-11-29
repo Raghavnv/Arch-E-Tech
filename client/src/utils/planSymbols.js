@@ -83,6 +83,10 @@ const FLOORS = {
   patio:          { tint: 'rgba(200,121,74,0.10)', pattern: 'tile' },
   terrace:        { tint: 'rgba(200,121,74,0.10)', pattern: 'tile' },
   deck:           { tint: 'rgba(180,140,100,0.14)', pattern: 'wood' },
+  lobby:          { tint: 'rgba(212,212,216,0.12)', pattern: 'tile' },
+  staircase:      { tint: 'rgba(192,132,252,0.10)', pattern: 'tile' },
+  lift:           { tint: 'rgba(113,113,122,0.30)', pattern: 'tile' },
+  parking:        { tint: 'rgba(113,113,122,0.14)', pattern: 'tile' },
 };
 
 export function drawRoom(ctx, w, h, { kind, flooring, blueprint = false } = {}) {

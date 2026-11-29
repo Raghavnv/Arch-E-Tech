@@ -102,3 +102,63 @@ test('colour: white, black and a known red in Lab', () => {
   const red = rgbToLab(255, 0, 0);
   near(red[0], 53.2, 0.5); near(red[1], 80.1, 1); near(red[2], 67.2, 1);
 });
+
+// ---- garden & landscape ------------------------------------------------------------------------
+import { design as garden, PLANTS } from '../src/utils/landscape.js';
+
+const overlaps = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.01 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.01;
+const gardenOf = (o) => garden(els(), DEMO.site, { seed: 7, ...o });
+
+test('garden zones never overlap each other or the house, and stay on the plot', () => {
+  for (const o of [{}, { cars: 2, needs: { kids: true, pets: true } }, { plotW: 25, plotD: 35, needs: { entertain: true, water: true, tulsi: true } }]) {
+    const r = gardenOf(o);
+    assert.ok(!r.error, r.error);
+    r.zones.forEach((z, i) => {
+      assert.ok(z.x >= -0.01 && z.y >= -0.01 && z.x + z.w <= r.W + 0.01 && z.y + z.h <= r.D + 0.01, `${z.kind} off the plot`);
+      r.zones.slice(i + 1).forEach(q => assert.ok(!overlaps(z, q), `${z.kind} overlaps ${q.kind}`));
+      r.house.forEach(b => assert.ok(!overlaps(z, { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }), `${z.kind} on the house`));
+    });
+  }
+});
+
+test('a path runs from the front door to the road', () => {
+  const r = gardenOf({});
+  const paths = r.zones.filter(z => z.kind === 'path');
+  assert.ok(paths.length);
+  assert.ok(paths.some(p => Math.abs(p.y + p.h - r.D) < 0.01), 'reaches the road');
+  assert.ok(paths.some(p => Math.abs(p.y - r.door[1]) < 0.5 && r.door[0] >= p.x - 0.1 && r.door[0] <= p.x + p.w + 0.1), 'starts at the door');
+});
+
+test('trees keep clear of the house, more so on black cotton soil', () => {
+  const clear = { L: 6, M: 4, S: 2, P: 2 };
+  for (const soil of ['red', 'black']) {
+    const r = gardenOf({ soil, plotW: 24, plotD: 32 });
+    assert.ok(r.trees.length > 0);
+    r.trees.forEach(t => {
+      const d = Math.min(...r.house.map(b => Math.hypot(Math.max(b.x0 - t.x, 0, t.x - b.x1), Math.max(b.y0 - t.y, 0, t.y - b.y1))));
+      assert.ok(d >= clear[t.size] * (soil === 'black' && t.size !== 'P' ? 2 : 1) - 0.01, `${t.name} ${d.toFixed(1)} m from the house`);
+      if (soil === 'black') assert.notEqual(t.size, 'L');
+    });
+  }
+});
+
+test('the garden follows the household and the site', () => {
+  const kids = gardenOf({ needs: { kids: true, pets: true } });
+  assert.ok(kids.plants.every(p => !PLANTS.find(q => q.id === p.id).toxic), 'nothing poisonous with children and pets');
+  const dry = gardenOf({ water: 'scarce', city: 'Jaipur' });
+  assert.ok(!dry.zones.some(z => z.kind === 'lawn'), 'no lawn when water is scarce');
+  assert.ok(dry.plants.every(p => p.water === 1));
+  const lines = gardenOf({ powerLines: true, plotW: 24, plotD: 32 });
+  assert.ok(lines.trees.every(t => t.y <= lines.D - 3 || t.h <= 4), 'only small trees under the wires');
+  const wet = gardenOf({ flood: true });
+  assert.ok(wet.zones.some(z => z.kind === 'raingarden') && wet.zones.some(z => z.kind === 'pit'));
+  const cold = gardenOf({ city: 'Shimla' });
+  assert.ok(cold.plants.every(p => PLANTS.find(q => q.id === p.id).zones.includes('cd')));
+  assert.equal(gardenOf({ needs: { kitchen: true } }).zones.filter(z => z.kind === 'kitchen').length, 1);
+  assert.ok(gardenOf({ water: 'scarce' }).water.peakDay < gardenOf({ water: 'ample' }).water.peakDay, 'less water when it is scarce');
+});
+
+test('another layout gives a different garden', () => {
+  const shapes = new Set([1, 2, 3, 4, 5, 6].map(seed => JSON.stringify(garden(els(), DEMO.site, { seed, plotW: 22, plotD: 30 }).trees.map(t => [t.id, t.x, t.y]))));
+  assert.ok(shapes.size >= 4, `only ${shapes.size} different layouts`);
+});

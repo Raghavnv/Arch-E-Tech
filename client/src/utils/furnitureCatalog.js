@@ -180,6 +180,11 @@ export const CATALOG = [
   { type: 'furniture_planter', name: 'Planter box', cat: 'outdoor', w: 1.0, d: 0.35, h: 0.9, price: 70, rooms: ['balcony', 'patio', 'living'],
     parts: [b(0, 0, 0, 1, 1, 0.45, '#78716c'), b(0, 0, 0.45, 0.95, 0.85, 0.55, GREEN)] },
 
+  { type: 'furniture_car', name: 'Car (parking bay)', cat: 'outdoor', w: 1.8, d: 4.4, h: 1.5, price: 0, rooms: ['parking'],
+    parts: [b(0, 0, 0.12, 1, 1, 0.42, '#64748b'), b(0, 0.05, 0.54, 0.86, 0.5, 0.4, GLASS, { glass: true }),
+      c(-0.45, -0.32, 0, 0.18, 0.15, 0.4, DARK), c(0.45, -0.32, 0, 0.18, 0.15, 0.4, DARK),
+      c(-0.45, 0.32, 0, 0.18, 0.15, 0.4, DARK), c(0.45, 0.32, 0, 0.18, 0.15, 0.4, DARK)] },
+
   // ---- decor & lighting --------------------------------------------------------------------------
   { type: 'furniture_rug', name: 'Rug', cat: 'decor', w: 2.0, d: 1.4, h: 0.02, price: 200, rooms: ['living', 'lounge', 'master_bedroom', 'bedroom', 'dining', 'study'],
     parts: [b(0, 0, 0, 1, 1, 1, '#b45309'), b(0, 0, 0, 0.85, 0.8, 1.05, '#d6a56f')] },

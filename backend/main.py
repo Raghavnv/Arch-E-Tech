@@ -869,6 +869,39 @@ def vastu_check(req: VastuCheck):
     return {"score": report["score"], "checks": report["checks"]}
 
 
+class BuildingRequest(BaseModel):
+    plot_width_m: float
+    plot_depth_m: float
+    facing: Literal["N", "E", "S", "W"] = "S"
+    flat_types: list[str] = ["2BHK", "2BHK"]
+    floors: int = 4
+    stilt: bool = True
+    lift: bool | None = None
+    city: str | None = None
+
+
+@app.post("/api/ai/building-options")
+def building_options(req: BuildingRequest):
+    """Which flats fit, 1 to 4 a floor, so the form only offers ones that work."""
+    import apartments
+    if not (6 <= req.plot_width_m <= 120 and 6 <= req.plot_depth_m <= 120):
+        raise HTTPException(status_code=400, detail="The plot should be 6 to 120 m each way.")
+    return {"options": apartments.options(req.plot_width_m, req.plot_depth_m, req.floors, req.stilt, req.city)}
+
+
+@app.post("/api/ai/generate-building")
+def generate_building(req: BuildingRequest):
+    """A block of flats: stilt parking, a lobby with stairs and lift, and 1 to 4 flats a floor."""
+    import apartments
+    if not (6 <= req.plot_width_m <= 120 and 6 <= req.plot_depth_m <= 120):
+        raise HTTPException(status_code=400, detail="The plot should be 6 to 120 m each way.")
+    try:
+        return apartments.generate(req.plot_width_m, req.plot_depth_m, req.facing, req.flat_types, req.floors,
+                                   req.stilt, req.city, req.lift)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
 @app.post("/api/ai/generate-plan")
 async def generate_floor_plan(payload: AIPrompt):
     """A house from a prompt, then the patio, balconies and terrace the owner asked for."""

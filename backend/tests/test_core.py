@@ -10,6 +10,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
+import apartments  # noqa: E402
 import building_rules  # noqa: E402
 import future_floor  # noqa: E402
 import options  # noqa: E402
@@ -180,6 +181,59 @@ class VastuAndOptions(unittest.TestCase):
         moved = copy.deepcopy(els)
         next(e for e in moved if e.get("type") == "wall")["left"] += 40
         self.assertNotEqual(options._shape(els), options._shape(moved))
+
+
+
+class Apartments(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import random
+        cls.r = apartments.generate(20, 26, "E", ["2BHK", "2BHK"], floors=4, stilt=True, city="Bengaluru", rng=random.Random(3))
+
+    def test_flats_on_every_floor_and_numbered(self):
+        b = self.r["building"]
+        self.assertEqual(b["flats_total"], 8)
+        self.assertEqual(sorted(f["flat"] for f in b["flats"] if f["floor"] == 2), ["101", "102"])
+        self.assertEqual(self.r["floors"], 5)
+        self.assertTrue(b["lift"], "stilt + 4 needs a lift")
+
+    def test_stairs_on_every_floor_and_parking_below(self):
+        els = self.r["elements"]
+        for f in range(1, 6):
+            self.assertEqual(sum(e["type"] == "stairs" for e in els if e["floor"] == f), 1, f"floor {f}")
+        ground = [e for e in els if e["floor"] == 1]
+        self.assertTrue(any(e.get("kind") == "parking" for e in ground))
+        self.assertGreater(sum(e["type"] == "furniture_car" for e in ground), 0)
+        self.assertEqual(self.r["building"]["parking_bays"], sum(e["type"] == "furniture_car" for e in ground))
+
+    def test_rooms_on_a_floor_do_not_overlap(self):
+        rooms = [e for e in self.r["elements"] if e["type"] == "room" and e["floor"] == 2]
+        box = lambda e: (e["left"], e["top"] - e["height"] / 2, e["left"] + e["width"], e["top"] + e["height"] / 2)
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                A, B = box(a), box(b)
+                w, h = min(A[2], B[2]) - max(A[0], B[0]), min(A[3], B[3]) - max(A[1], B[1])
+                self.assertFalse(w > 2 and h > 2, f"{a['name']} overlaps {b['name']}")
+
+    def test_inside_the_plot_after_setbacks(self):
+        s = self.r["site"]
+        rooms = [e for e in self.r["elements"] if e["type"] == "room"]
+        w = (max(e["left"] + e["width"] for e in rooms) - min(e["left"] for e in rooms)) / 20
+        d = (max(e["top"] + e["height"] / 2 for e in rooms) - min(e["top"] - e["height"] / 2 for e in rooms)) / 20
+        bw, bd = s["buildable_m"]
+        self.assertLessEqual(w, bw + 0.01)
+        self.assertLessEqual(d, bd + 0.01)
+
+    def test_what_fits_and_what_does_not(self):
+        opts = apartments.options(12, 18, floors=3, stilt=False)
+        self.assertEqual(opts[4], [])
+        self.assertIn("2BHK", opts[1])
+        with self.assertRaises(ValueError):
+            apartments.generate(12, 18, "S", ["3BHK", "3BHK", "3BHK", "3BHK"], floors=3, stilt=False)
+
+    def test_far_is_checked(self):
+        far = next(c for c in self.r["building"]["checks"] if c["name"] == "Floor area ratio")
+        self.assertEqual(far["status"], "pass" if self.r["building"]["far_used"] <= 1.75 else "fail")
 
 
 if __name__ == "__main__":

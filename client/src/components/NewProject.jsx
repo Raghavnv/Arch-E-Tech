@@ -2,8 +2,9 @@ import OutdoorOptions, { promptWithFloors } from './OutdoorOptions';
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import ImportPlanModal from './ImportPlanModal';
+import ApartmentOptions, { DEFAULT_BUILDING, buildingRequest } from './ApartmentOptions';
 import { isImperial } from '../utils/units';
-import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, PenTool, Magnet, Box, Sun, AlertTriangle, Calculator, MessageSquare, Image as ImageIcon, FileText, Check, Plus, Upload, Type, FileImage } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, PenTool, Magnet, Box, Sun, AlertTriangle, Calculator, MessageSquare, Image as ImageIcon, FileText, Check, Plus, Upload, Type, FileImage, Building2 } from 'lucide-react';
 
 export default function NewProject() {
   const navigate = useNavigate();
@@ -13,6 +14,7 @@ export default function NewProject() {
   const [importOpen, setImportOpen] = useState(false);
   // the plot is optional: frontage (along the road) x depth, which side the road is on, and Vastu
   const [plot, setPlot] = useState({ width: '', depth: '', facing: 'N', vastu: false });
+  const [building, setBuilding] = useState(DEFAULT_BUILDING);
   const [outdoor, setOutdoor] = useState({ patio: false, balcony: false, terrace: false });
   const imperial = isImperial();
   const toMetres = (v) => (imperial ? Number(v) * 0.3048 : Number(v));
@@ -111,7 +113,7 @@ export default function NewProject() {
 
               <div>
                 <label className="block text-sm font-medium text-zinc-300 mb-3">Initialization Method</label>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   {/* Option 1: Start from Scratch */}
                   <div 
                     onClick={() => setConfig({ ...config, initMode: 'scratch' })}
@@ -165,8 +167,31 @@ export default function NewProject() {
                       <p className="text-xs text-zinc-500">Upload drawing.</p>
                     </div>
                   </div>
+                  {/* Option 4: a block of flats */}
+                  <div
+                    onClick={() => setConfig({ ...config, initMode: 'building' })}
+                    className={`p-5 rounded-2xl border-2 cursor-pointer transition-all flex flex-col items-center justify-center text-center gap-3 ${
+                      config.initMode === 'building'
+                        ? 'border-amber-500 bg-amber-500/10'
+                        : 'border-zinc-800 bg-black hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className={`p-3 rounded-full ${config.initMode === 'building' ? 'bg-amber-500 text-white' : 'bg-zinc-900 text-zinc-400'}`}>
+                      <Building2 className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className={`font-semibold mb-1 ${config.initMode === 'building' ? 'text-white' : 'text-zinc-300'}`}>Apartments</h4>
+                      <p className="text-xs text-zinc-500">A block of flats.</p>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {config.initMode === 'building' && (
+                <div className="animate-in fade-in slide-in-from-top-4 duration-300">
+                  <ApartmentOptions value={building} onChange={setBuilding} />
+                </div>
+              )}
 
               {config.initMode === 'generative' && (
                 <div className="animate-in fade-in slide-in-from-top-4 duration-300">
@@ -221,7 +246,7 @@ export default function NewProject() {
 
               <div className="pt-4 border-t border-zinc-900 mt-4">
                 <button 
-                  disabled={isGenerating || !config.name.trim()}
+                  disabled={isGenerating || !config.name.trim() || (config.initMode === 'building' && !(Number(building.width) > 0 && Number(building.depth) > 0))}
                   onClick={async () => {
                     if (config.initMode === 'upload') { setImportOpen(true); return; }
                     setIsGenerating(true);
@@ -231,6 +256,21 @@ export default function NewProject() {
                     const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
                     const token = localStorage.getItem('token');
                     
+                    if (config.initMode === 'building') {
+                      try {
+                        const res = await fetch(`${API_URL}/api/ai/generate-building`, {
+                          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildingRequest(building)),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || !data.elements) throw new Error(typeof data.detail === 'string' ? data.detail : `the server answered ${res.status}`);
+                        initialElements = data.elements;
+                        site = { ...data.site, building: data.building, notes: data.notes || [] };
+                      } catch (err) {
+                        setError(`Couldn't design the building: ${err.message}`);
+                        setIsGenerating(false);
+                        return;
+                      }
+                    }
                     if (config.initMode === 'generative') {
                       try {
                         const res = await fetch(`${API_URL}/api/ai/generate-plan`, {

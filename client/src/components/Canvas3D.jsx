@@ -808,6 +808,7 @@ const FLOOR_LOOK = {
   master_bedroom: ['wood', '#c9a77c'], bedroom: ['wood', '#c9a77c'], study: ['wood', '#a9825a'],
   kitchen: ['tile', '#d8d4cf'], utility: ['tile', '#d8d4cf'], closet: ['wood', '#a9825f'], bathroom: ['tile', '#b9d3e0'],
   balcony: ['tile', '#a39787'], patio: ['tile', '#a39787'], terrace: ['tile', '#b4a796'], deck: ['wood', '#8a6446'], hallway: ['wood', '#b98a5b'],
+  lobby: ['tile', '#cfcac2'], staircase: ['tile', '#c9c3ba'], lift: ['tile', '#8b8b8b'], parking: ['tile', '#9a9893'],
 };
 const floorTextureCache = {};
 
