@@ -13,6 +13,12 @@ import { RoomCeiling, RoomLight } from './Ceilings';
 import { FLOOR_BY_ID, floorTexture3D } from '../utils/floorFinishes';
 import { panelLayout, PANEL_SIZE } from '../utils/solar';
 import Garden3D from './Garden3D';
+import { BuiltinFurniture, CatalogPiece } from './Furniture3D';
+import StillRender from './StillRender';
+const BUILTIN_TYPES = { furniture_bed: 1, furniture_sofa: 1, furniture_table: 1, furniture_armchair: 1, furniture_bathtub: 1, furniture_vanity: 1, furniture_kitchen: 1, furniture_plant: 1 };
+import { EffectComposer, N8AO, Bloom, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { ToneMappingMode } from 'postprocessing';
+import { usePBR, useSharedPBR, floorPBR, preloadPBR } from '../utils/pbr';
 
 const SCALE = 0.05; // 1 unit in 2D (px) = 0.05m in 3D (e.g. 100px = 5m)
 const WALL_HEIGHT = 3.0; // 3 meters
@@ -217,6 +223,11 @@ const TILE_PER_M = 1;          // face finishes get their texture per metre; UVs
 
 function WallMaterial({ matProps }) {
   const { key, ...props } = matProps;
+  // painted walls get the fine bumps of real plaster, so light rakes across them
+  const plaster = useSharedPBR('white_plaster_02', 2, 2);
+  if (!props.map && plaster?.normalMap) {
+    return <meshStandardMaterial key={`${key}-plaster`} {...props} normalMap={plaster.normalMap} normalScale={[0.35, 0.35]} />;
+  }
   return <meshStandardMaterial key={key} {...props} />;
 }
 
@@ -230,6 +241,8 @@ const DayContext = createContext(true);
 export const FacadeContext = createContext(null);
 // doors can be hidden (walking through, everything in view); their openings stay
 const DoorsContext = createContext(true);
+// the picture quality: 'high' | 'balanced' | 'fast' (plain furniture, no effects)
+const QualityContext = createContext('high');
 
 function WindowGlass({ w, h }) {
   const isDay = useContext(DayContext);
@@ -642,7 +655,10 @@ function CatalogFurniture({ el, item }) {
 
 function ProceduralFurniture({ el }) {
   const catalogue = catalogItem(el?.type);
-  if (catalogue && !catalogue.builtin) return <CatalogFurniture el={el} item={catalogue} />;
+  // the detailed pieces (rounded, cushioned, real wood and fabric); the plain ones below on Fast
+  const fast = useContext(QualityContext) === 'fast';
+  if (!fast && el?.type in BUILTIN_TYPES) return <BuiltinFurniture el={el} />;
+  if (catalogue && !catalogue.builtin) return fast ? <CatalogFurniture el={el} item={catalogue} /> : <CatalogPiece el={el} item={catalogue} />;
   const w = (el?.width || 80) * 0.05;
   const d = (el?.height || 50) * 0.05;
   const rotY = -((el?.angle || 0) * Math.PI) / 180;
@@ -882,11 +898,27 @@ function FloorPiece({ p, pattern, color }) {
 /** A room's finished floor; on an upper storey it stops at the stairwell. */
 function RoomFloor({ room, holes = [] }) {
   const pieces = cutAll([roomRect(room)], holes);
-  if (room.flooring && FLOOR_BY_ID[room.flooring]) {
-    return pieces.map((p, i) => <FinishFloorPiece key={i} p={p} id={room.flooring} />);
-  }
-  const [pattern, color] = FLOOR_LOOK[room.kind] || FLOOR_LOOK.living;
-  return pieces.map((p, i) => <FloorPiece key={i} p={p} pattern={pattern} color={color} />);
+  const photo = floorPBR(room);
+  const old = (p, i) => (room.flooring && FLOOR_BY_ID[room.flooring]
+    ? <FinishFloorPiece key={i} p={p} id={room.flooring} />
+    : <FloorPiece key={i} p={p} pattern={(FLOOR_LOOK[room.kind] || FLOOR_LOOK.living)[0]} color={(FLOOR_LOOK[room.kind] || FLOOR_LOOK.living)[1]} />);
+  if (!photo) return pieces.map(old);
+  // planks run along the room's long side
+  const along = roomRect(room).w >= roomRect(room).d ? 0 : Math.PI / 2;
+  return pieces.map((p, i) => <PhotoFloorPiece key={i} p={p} set={photo[0]} tint={photo[1]} turn={along} fallback={old(p, i)} />);
+}
+
+/** A floor in a photographed texture set (colour, bumps, shine), at true scale. */
+function PhotoFloorPiece({ p, set, tint, turn, fallback }) {
+  const maps = usePBR(set, turn ? p.d : p.w, turn ? p.w : p.d, turn);
+  if (!maps) return fallback;
+  const shiny = set.includes('marble') || set.includes('large_floor');
+  return (
+    <mesh position={[p.x + p.w / 2, 0.025, p.z + p.d / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[p.w, p.d]} />
+      <meshStandardMaterial {...maps} color={tint} normalScale={[0.8, 0.8]} roughness={shiny ? 0.7 : 1} envMapIntensity={shiny ? 1.1 : 0.7} />
+    </mesh>
+  );
 }
 
 /** A floor in a chosen finish (marble, herringbone, Athangudi tiles …). */
@@ -1116,6 +1148,13 @@ function Roof({ rooms, style }) {
       {wings.map((r, i) => <HipRoof key={i} rect={r} eave={0.35} pitch={0.55} />)}
     </group>
   );
+}
+
+/** In development only: the scene's camera and controls on window, to frame shots while checking the look. */
+function DevHandle() {
+  const state = useThree();
+  useEffect(() => { if (import.meta.env.DEV) window.__three = state; }, [state]);
+  return null;
 }
 
 /** One storey: everything drawn on that floor, lifted to its height. */
@@ -1495,6 +1534,14 @@ export default function Canvas3D({
   const pose = useRef({ x: 0, z: 0, yaw: 0 });
   const [showGarden, setShowGarden] = useState(true);
   const [doorsOn, setDoorsOn] = useState(true);
+  // how much the picture is worked: High (soft contact shadows, glow, film tone), Balanced, Fast (old laptops, phones)
+  const [quality, setQuality] = useState(() => { try { return localStorage.getItem('studio_3d_quality') || 'high'; } catch { return 'high'; } });
+  useEffect(() => { try { localStorage.setItem('studio_3d_quality', quality); } catch { /* private mode */ } }, [quality]);
+  useEffect(() => { preloadPBR(); }, []);
+  // a high-quality still of this view, path traced: { p: progress 0..1 } while it runs, then the image
+  const [still, setStill] = useState(null);
+  const [stillImage, setStillImage] = useState(null);
+  const [stillError, setStillError] = useState('');
   // H hides and shows the doors (handy while walking, when the pointer is locked)
   useEffect(() => {
     const key = (e) => { if (e.code === 'KeyH' && !/input|textarea|select/i.test(e.target?.tagName || '')) setDoorsOn(v => !v); };
@@ -1526,7 +1573,7 @@ export default function Canvas3D({
   return (
     <div className="absolute inset-0 bg-zinc-950 select-none overflow-hidden" id="studio-3d-viewport">
       <Canvas
-        dpr={[1, 2]}
+        dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isDay ? 1.08 : 0.9 }}
         camera={{
           // the orbit camera stands back in proportion to the house, so small and large plans both fill the view
@@ -1534,7 +1581,7 @@ export default function Canvas3D({
             : [bounds.centerX, Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height, bounds.centerZ + Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height],
           fov: walkthroughMode ? 80 : 45
         }}
-        shadows
+        shadows="soft"
       >
         <color attach="background" args={[bg]} />
         <fog attach="fog" args={[bg, span * 4, span * 12]} />
@@ -1549,7 +1596,7 @@ export default function Canvas3D({
           intensity={isDay ? 2.1 : 0.08}
           color={isDay ? '#fff4e2' : '#9fb3d9'}
           castShadow
-          shadow-mapSize={[4096, 4096]}
+          shadow-mapSize={quality === 'high' ? [4096, 4096] : [2048, 2048]}
           shadow-camera-left={-span}
           shadow-camera-right={span}
           shadow-camera-top={span}
@@ -1562,14 +1609,14 @@ export default function Canvas3D({
         <SafeEnvironment preset={isDay ? "city" : "night"} environmentIntensity={isDay ? 0.55 : 0.3} />
 
         {/* Ground grid */}
-        <Grid
+        {!still && <Grid
           infiniteGrid
           fadeDistance={120}
           sectionColor="#27272a"
           cellColor="#18181b"
           sectionSize={2}
           cellSize={0.5}
-        />
+        />}
 
         {gardenOn && <Garden3D garden={garden} holes={rampHoles} />}
 
@@ -1583,6 +1630,7 @@ export default function Canvas3D({
 
         <FacadeContext.Provider value={facade}>
         <DoorsContext.Provider value={doorsOn}>
+        <QualityContext.Provider value={quality}>
         {/* every storey at its height; lights inside, the roof on the top one */}
         {levels.map(({ level, elements: els }, i) => (
           <Storey
@@ -1595,11 +1643,12 @@ export default function Canvas3D({
             isDay={isDay}
           />
         ))}
+        </QualityContext.Provider>
         </DoorsContext.Provider>
         </FacadeContext.Provider>
 
         {/* room names floating over each room, when looking at the model */}
-        {!walkthroughMode && showLabels && <RoomLabels levels={levels} />}
+        {!walkthroughMode && showLabels && !still && <RoomLabels levels={levels} />}
         {walkthroughMode && <PoseProbe out={pose} />}
 
         {/* Controls: First-Person Walkthrough (Feature A) vs Orbit Mode */}
@@ -1612,6 +1661,7 @@ export default function Canvas3D({
         ) : (
           <OrbitControls
             makeDefault
+            enabled={!still}
             target={[bounds.centerX, Math.min(height / 2, 4), bounds.centerZ]}
             maxPolarAngle={Math.PI / 2 + 0.05}
             autoRotate={autoRotate}
@@ -1620,6 +1670,21 @@ export default function Canvas3D({
             maxDistance={180}
             dampingFactor={0.05}
           />
+        )}
+        {import.meta.env.DEV && <DevHandle />}
+        {still && <StillRender finishNow={!!still.finish} onProgress={(p) => setStill(s => (s ? { ...s, p } : s))}
+          onDone={(url) => { setStill(null); setStillImage(url); }}
+          onFail={(e) => { console.error('Still render failed', e); setStill(null); setStillError('This graphics card could not render the still. Try Photo Render instead.'); }} />}
+        {quality !== 'fast' && !still && (
+          <EffectComposer multisampling={0} enableNormalPass={false}>
+            {/* soft shadow where surfaces meet: furniture sits on the floor, corners darken */}
+            <N8AO aoRadius={0.6} distanceFalloff={0.5} intensity={quality === 'high' ? 2.4 : 1.8} halfRes={quality !== 'high'}
+              quality={quality === 'high' ? 'medium' : 'performance'} color="#1a140f" />
+            <Bloom intensity={0.22} luminanceThreshold={0.9} luminanceSmoothing={0.2} mipmapBlur />
+            <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+            <SMAA />
+            {quality === 'high' && <Vignette offset={0.35} darkness={0.35} />}
+          </EffectComposer>
         )}
       </Canvas>
 
@@ -1630,6 +1695,41 @@ export default function Canvas3D({
           {showLabels ? 'Room names on' : 'Room names off'}
         </button>
       )}
+      {!walkthroughMode && (
+        <button onClick={() => { setStillError(''); setStill({ p: 0 }); }} disabled={!!still}
+          title="A near-photographic picture of this view: light bouncing round the rooms. About half a minute."
+          className="absolute bottom-44 left-4 z-20 rounded-full border border-indigo-400/40 bg-indigo-500/15 px-3 py-1.5 text-[11px] text-indigo-100 backdrop-blur-md hover:bg-indigo-500/25 disabled:opacity-60">
+          {still ? `Rendering… ${Math.round(still.p * 100)} %` : 'High-quality still'}
+        </button>
+      )}
+      {still && (
+        <button onClick={() => setStill(s => (s ? { ...s, finish: true } : s))}
+          className="absolute bottom-56 left-4 z-20 rounded-full border border-zinc-600 bg-zinc-900/80 px-3 py-1.5 text-[11px] text-zinc-100 backdrop-blur-md">
+          Finish now
+        </button>
+      )}
+      {still && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-1 bg-zinc-900">
+          <div className="h-full bg-indigo-400 transition-[width]" style={{ width: `${Math.round(still.p * 100)}%` }} />
+        </div>
+      )}
+      {stillError && <p className="absolute bottom-56 left-4 z-20 max-w-xs rounded-lg bg-rose-500/15 px-3 py-2 text-[11px] text-rose-100">{stillError}</p>}
+      {stillImage && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm">
+          <div className="flex max-h-full max-w-full flex-col items-center gap-3">
+            <img src={stillImage} alt="High-quality still of the house" className="max-h-[75vh] max-w-full rounded-xl border border-zinc-700 shadow-2xl" />
+            <div className="flex gap-2">
+              <a href={stillImage} download="house-still.png" className="rounded-full bg-white px-4 py-2 text-xs font-medium text-black hover:bg-zinc-200">Download PNG</a>
+              <button onClick={() => setStillImage(null)} className="rounded-full border border-zinc-700 px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-800">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <button onClick={() => setQuality(q => ({ high: 'balanced', balanced: 'fast', fast: 'high' }[q] || 'high'))}
+        title="Picture quality: High looks best; Fast keeps older laptops and phones smooth"
+        className={`absolute z-20 rounded-full border border-zinc-600 bg-zinc-900/80 px-3 py-1.5 text-[11px] text-zinc-100 backdrop-blur-md ${walkthroughMode ? 'top-14 right-4' : 'bottom-36 left-4'}`}>
+        Quality: {{ high: 'High', balanced: 'Balanced', fast: 'Fast' }[quality]}
+      </button>
       <button onClick={() => setDoorsOn(v => !v)} title="Hide the doors to see through every doorway (H)"
         className={`absolute z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${walkthroughMode ? 'top-4 right-4' : 'bottom-28 left-4'} ${doorsOn ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>
         {doorsOn ? 'Doors on' : 'Doors off'} <span className="text-zinc-500">· H</span>
