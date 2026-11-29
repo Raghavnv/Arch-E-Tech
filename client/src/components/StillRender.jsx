@@ -19,6 +19,9 @@ export default function StillRender({ samples = 160, finishNow = false, onProgre
 
   useEffect(() => {
     let pt;
+    // indoors the only light is what comes through the windows: expose for the rooms, like a camera would
+    const exposure = gl.toneMappingExposure;
+    gl.toneMappingExposure = 1.7;
     try {
       pt = new WebGLPathTracer(gl);
       pt.tiles.set(1, 1);                 // a whole pass per frame: fastest to a clean picture
@@ -32,7 +35,7 @@ export default function StillRender({ samples = 160, finishNow = false, onProgre
     } catch (e) {
       onFail?.(e);
     }
-    return () => { tracer.current = null; try { pt?.dispose(); } catch { /* already gone */ } };
+    return () => { tracer.current = null; gl.toneMappingExposure = exposure; try { pt?.dispose(); } catch { /* already gone */ } };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useFrame(() => {
@@ -49,7 +52,14 @@ export default function StillRender({ samples = 160, finishNow = false, onProgre
     if (pt.samples >= samples || (finishNow && pt.samples >= 1)) {
       done.current = true;
       // read the canvas in the same frame it was drawn, before the browser clears it
-      onDone?.(gl.domElement.toDataURL('image/png'));
+      // lifted a little, as a photographer would, since rooms lit only through windows come out dim
+      const src = gl.domElement;
+      const out = document.createElement('canvas');
+      out.width = src.width; out.height = src.height;
+      const g = out.getContext('2d');
+      g.filter = 'brightness(1.3) contrast(1.06) saturate(1.05)';
+      g.drawImage(src, 0, 0);
+      onDone?.(out.toDataURL('image/png'));
     }
   }, 2);
 
