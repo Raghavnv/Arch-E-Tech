@@ -9,7 +9,7 @@ import {
 import Canvas2D from './Canvas2D';
 import Canvas3D from './Canvas3D';
 import { AutoDetectPanel, AiLayoutPanel, ConceptVizPanel, EditPanel, RoomsPanel, BudgetPanel, VastuPanel, RulesPanel, SharePanel, ServicesPanel, MaterialsPanel, ComfortPanel, LoanPanel } from './StudioTools';
-import FeatureDock from './FeatureDock';
+import FeatureDock, { arrangeDock } from './FeatureDock';
 import FinishesPanel from './FinishesPanel';
 import { PLAIN_WALL } from '../utils/textureLibrary';
 import VideoTour from './VideoTour';
@@ -37,7 +37,7 @@ import { setSideRange } from '../utils/designStyles';
 import ImportPlanModal from './ImportPlanModal';
 import InfoTip from './InfoTip';
 import Mark from './Mark';
-import { measurement, currencySymbol, currencyCode, CURRENCY, formatSize } from '../utils/units';
+import { measurement, currencySymbol, currencyCode, CURRENCY, formatSize, formatArea } from '../utils/units';
 import { computeCosts } from '../utils/costs';
 import { registerMaterials } from '../utils/materialScan';
 
@@ -133,6 +133,9 @@ export default function Studio() {
     const res = await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
     if (!res.ok) throw new Error(`Couldn't save (${res.status}).`);
   };
+  // where the plan is, for the features panel's next-step cards
+  const dockStage = !canvasElements.some(e => e.type === 'room') ? 'empty'
+    : canvasElements.some(e => e.type === 'room' && (e.flooring || e.ceiling)) ? 'styled' : 'plan';
   const hasBasement = canvasElements.some(e => e.floor === -1);
   const totalFloors = Math.min(9, Math.max(3, usedFloors + 1));   // one empty floor above, up to 9
   const [isSaving, setIsSaving] = useState(false);
@@ -742,91 +745,68 @@ export default function Studio() {
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
-          
-          <div>
-            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3">Live Computations</h3>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs py-1">
-                <span className="flex items-center gap-2 text-zinc-300"><Box className="w-3.5 h-3.5" /> 3D Extrusion</span>
-                <span className="text-emerald-400 text-[10px]">Active</span>
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+          {/* the house in a few numbers; the cost opens the breakdown */}
+          {(() => {
+            const rooms = canvasElements.filter(e => e.type === 'room');
+            const open = new Set(['balcony', 'patio', 'terrace', 'deck', 'ramp', 'carlift']);
+            const area = rooms.filter(r => !open.has(r.kind)).reduce((n, r) => n + (r.width * r.height) / 400, 0);
+            const beds = rooms.filter(r => r.kind === 'bedroom' || r.kind === 'master_bedroom').length;
+            const baths = rooms.filter(r => r.kind === 'bathroom').length;
+            return (
+              <div className="rounded-xl border border-zinc-800 bg-gradient-to-b from-zinc-900/80 to-zinc-950 p-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">This house</p>
+                {rooms.length ? (
+                  <>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight text-white">{formatArea(area)}</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {beds} bed · {baths} bath · {usedFloors + (hasBasement ? 1 : 0)} floor{usedFloors + (hasBasement ? 1 : 0) > 1 ? 's' : ''}
+                    </p>
+                    <button onClick={() => setShowCostModal(true)}
+                      className="mt-3 flex w-full items-center justify-between rounded-lg bg-black/40 px-3 py-2 text-left hover:bg-black/60">
+                      <span className="text-[11px] text-zinc-400">Estimated cost</span>
+                      <span className="flex items-center gap-1 font-mono text-sm text-emerald-400">{money(costData.total)} <ChevronRight className="h-3 w-3 text-zinc-600" /></span>
+                    </button>
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">Draw walls, or use AI Layout above to start from a description.</p>
+                )}
               </div>
-              <div className="flex flex-col gap-2 py-2 border-t border-zinc-900 mt-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-2 text-zinc-300"><Sun className="w-3.5 h-3.5" /> Solar Sim (SunCalc)</span>
-                  <span className="text-zinc-500 font-mono text-[10px]">{Math.floor(timeOfDay)}:00</span>
-                </div>
-                <input 
-                  type="range" 
-                  min="0" 
-                  max="24" 
-                  step="0.5" 
-                  value={timeOfDay} 
-                  onChange={(e) => setTimeOfDay(Number(e.target.value))} 
-                  className="w-full accent-white h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer" 
-                />
+            );
+          })()}
+
+          {activeTab === '3D' && (
+            <div className="rounded-xl border border-zinc-800 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-2 text-zinc-300"><Sun className="h-3.5 w-3.5" /> Sun</span>
+                <span className="font-mono text-[10px] text-zinc-500">{String(Math.floor(timeOfDay)).padStart(2, '0')}:{timeOfDay % 1 ? '30' : '00'}</span>
               </div>
+              <input type="range" min="0" max="24" step="0.5" value={timeOfDay} onChange={(e) => setTimeOfDay(Number(e.target.value))}
+                className="mt-2 h-1 w-full cursor-pointer appearance-none rounded-lg bg-zinc-800 accent-white" />
             </div>
-          </div>
+          )}
 
-          <div className="h-px bg-zinc-800/50 w-full"></div>
-
-          <div>
-            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3 flex items-center justify-between">
-              <span className="flex items-center gap-2"><Layers className="w-3.5 h-3.5" /> Vector Elements</span>
-            </h3>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
-                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-zinc-400"></div> Walls</span>
-                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'wall').length}</span>
-              </div>
-              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
-                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-yellow-400"></div> Doors</span>
-                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'door').length}</span>
-              </div>
-              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
-                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-blue-400"></div> Windows</span>
-                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'window').length}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-px bg-zinc-800/50 w-full"></div>
-
-          <div>
-            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3">Assistants</h3>
-            <div className="space-y-2">
-              <button 
-                onClick={async () => {
-                  setComplianceResult({ status: 'loading', messages: ['Analyzing structural integrity with AI...'] });
-                  try {
-                    const res = await fetch(`${API_URL}/api/ai/compliance`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ elements: canvasElements })
-                    });
-                    const data = await res.json();
-                    setComplianceResult({ status: data.status, messages: data.messages });
-                  } catch (err) {
-                    console.error(err);
-                    setComplianceResult({ status: 'warning', messages: ['Network error. Could not connect to AI.'] });
-                  }
-                }}
-                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
-              >
-                <span className="flex items-center gap-2 text-zinc-300"><MessageSquare className="w-4 h-4 text-white" /> Code Compliance RAG</span>
-                <ChevronRight className="w-3 h-3 text-zinc-600" />
-              </button>
-              <button 
-                onClick={() => setShowCostModal(true)}
-                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
-              >
-                <span className="flex items-center gap-2 text-zinc-300"><Calculator className="w-4 h-4 text-white" /> Live Cost Takeoff</span>
-                <span className="text-emerald-400 font-mono">{money(costData.total)}</span>
-              </button>
-            </div>
-          </div>
-
+          <button
+            onClick={async () => {
+              setComplianceResult({ status: 'loading', messages: ['Checking the plan against the building code...'] });
+              try {
+                const res = await fetch(`${API_URL}/api/ai/compliance`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ elements: canvasElements })
+                });
+                const data = await res.json();
+                setComplianceResult({ status: data.status, messages: data.messages });
+              } catch (err) {
+                console.error(err);
+                setComplianceResult({ status: 'warning', messages: ['Network error. Could not connect to AI.'] });
+              }
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
+          >
+            <span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> Ask AI about the building code</span>
+            <ChevronRight className="h-3 w-3 text-zinc-600" />
+          </button>
         </div>
 
       </aside>
@@ -1197,8 +1177,7 @@ export default function Studio() {
       </main>
 
       {/* Right sidebar: every feature */}
-      <FeatureDock open={dockOpen} setOpen={setDockOpen} groups={[
-        { title: 'VIEW', items: [
+      <FeatureDock open={dockOpen} setOpen={setDockOpen} {...arrangeDock([
           { id: 'walk', icon: Eye, label: 'Walkthrough', desc: 'Walk the rooms at eye level', info: 'walkthrough', active: walkthroughMode && activeTab === '3D',
             onClick: () => { setActiveTab('3D'); setWalkthroughMode(true); } },
           { id: 'immersive', icon: Trees, label: 'Immersive View', desc: 'The house on its street', info: 'immersive',
@@ -1213,8 +1192,6 @@ export default function Studio() {
             onClick: () => flushSave(`/room-designer?projectId=${projectId}`) },
           { id: 'overview', icon: Play, label: 'Overview', desc: 'A presentation of the whole house', info: 'overview', disabled: !projectId,
             onClick: () => flushSave(`/overview?projectId=${projectId}`) },
-        ] },
-        { title: 'AI', items: [
           { id: 'style', icon: Palette, label: 'Design my house', desc: 'A whole interior style in one click', accent: true, disabled: !canvasElements.some(e => e.type === 'room'),
             onClick: () => setStyleOpen(true) },
           { id: 'plotmap', icon: MapPin, label: 'Plot from map', desc: 'Mark the plot on the map: size, facing, north, neighbours', disabled: !projectId,
@@ -1250,8 +1227,6 @@ export default function Studio() {
             onClick: () => setToolPanel(t => (t === 'vastu' ? null : 'vastu')) },
           { id: 'budget', icon: Wallet, label: 'Budget Advisor', desc: 'Find where to cut back', info: 'budget', accent: true, active: toolPanel === 'budget',
             onClick: () => setToolPanel(t => (t === 'budget' ? null : 'budget')) },
-        ] },
-        { title: 'REPORTS', items: [
           { id: 'cost', icon: Calculator, label: 'Cost takeoff', desc: `${money(costData.total)} estimated`, onClick: () => setShowCostModal(true) },
           { id: 'loan', icon: Landmark, label: 'Home loan & EMI', desc: 'Monthly EMI, what a bank would lend, payments while it is built', active: toolPanel === 'loan',
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'loan' ? null : 'loan')) },
@@ -1279,8 +1254,7 @@ export default function Studio() {
             onClick: () => import('../utils/finishSchedule').then(m => m.downloadFinishSchedule(canvasElements, { project: projectName || 'House' })) },
           { id: 'pdf', icon: FileText, label: isGeneratingPDF ? 'Building PDF…' : 'PDF Report', desc: 'Plan, costs and notes', disabled: isGeneratingPDF,
             onClick: generatePDFReport },
-        ] },
-      ]} />
+      ], dockStage)} />
 
       {/* Cost Takeoff Modal */}
       {showCostModal && (
