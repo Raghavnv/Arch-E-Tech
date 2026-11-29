@@ -722,68 +722,114 @@ export default function Studio() {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-          {/* the house in a few numbers; the cost opens the breakdown */}
-          {(() => {
-            const rooms = canvasElements.filter(e => e.type === 'room');
-            const open = new Set(['balcony', 'patio', 'terrace', 'deck', 'ramp', 'carlift']);
-            const area = rooms.filter(r => !open.has(r.kind)).reduce((n, r) => n + (r.width * r.height) / 400, 0);
-            const beds = rooms.filter(r => r.kind === 'bedroom' || r.kind === 'master_bedroom').length;
-            const baths = rooms.filter(r => r.kind === 'bathroom').length;
-            return (
-              <div className="rounded-xl border border-zinc-800 bg-gradient-to-b from-zinc-900/80 to-zinc-950 p-4">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">This house</p>
-                {rooms.length ? (
-                  <>
-                    <p className="mt-2 text-2xl font-semibold tracking-tight text-white">{formatArea(area)}</p>
-                    <p className="text-[11px] text-zinc-400">
-                      {beds} bed · {baths} bath · {usedFloors + (hasBasement ? 1 : 0)} floor{usedFloors + (hasBasement ? 1 : 0) > 1 ? 's' : ''}
-                    </p>
-                    <button onClick={() => setShowCostModal(true)}
-                      className="mt-3 flex w-full items-center justify-between rounded-lg bg-black/40 px-3 py-2 text-left hover:bg-black/60">
-                      <span className="text-[11px] text-zinc-400">Estimated cost</span>
-                      <span className="flex items-center gap-1 font-mono text-sm text-emerald-400">{money(costData.total)} <ChevronRight className="h-3 w-3 text-zinc-600" /></span>
-                    </button>
-                  </>
-                ) : (
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">Draw walls, or use AI Layout (the first button on the canvas's left edge) to start from a description.</p>
-                )}
-              </div>
-            );
-          })()}
-
-          {activeTab === '3D' && (
-            <div className="rounded-xl border border-zinc-800 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2 text-zinc-300"><Sun className="h-3.5 w-3.5" /> Sun</span>
-                <span className="font-mono text-[10px] text-zinc-500">{String(Math.floor(timeOfDay)).padStart(2, '0')}:{timeOfDay % 1 ? '30' : '00'}</span>
-              </div>
-              <input type="range" min="0" max="24" step="0.5" value={timeOfDay} onChange={(e) => setTimeOfDay(Number(e.target.value))}
-                className="mt-2 h-1 w-full cursor-pointer appearance-none rounded-lg bg-zinc-800 accent-white" />
+        <div className="p-3 border-b border-zinc-800 grid grid-cols-3 gap-1.5">
+          {[
+            { id: 'detect', icon: ScanLine, label: 'Auto Detect', onClick: () => openTool('detect'), on: toolPanel === 'detect' },
+            { id: 'snap', icon: Magnet, label: smartSnap ? 'Snap: On' : 'Smart Snap', onClick: toggleSmartSnap, on: smartSnap },
+            { id: 'layout', icon: LayoutTemplate, label: 'AI Layout', onClick: () => openTool('layout'), on: toolPanel === 'layout' },
+            { id: 'edit', icon: Wand2, label: 'AI Edit', onClick: () => openTool('edit'), on: toolPanel === 'edit' },
+            { id: 'rooms', icon: Home, label: 'Rooms', onClick: () => openTool('rooms'), on: toolPanel === 'rooms' },
+            { id: 'concept', icon: ImageIcon, label: 'Concept Viz', onClick: () => openTool('concept'), on: toolPanel === 'concept' },
+          ].map(({ id, icon: Icon, label, onClick, on }, i) => (
+            <div key={id} className="relative">
+              <button
+                onClick={onClick}
+                aria-pressed={on}
+                className={`flex w-full flex-col items-center justify-center rounded px-2 py-2.5 transition-colors ${on ? 'bg-indigo-500/15 text-indigo-200' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'}`}
+              >
+                <Icon className="mb-1.5 h-4 w-4" />
+                <span className="text-center text-[10px] font-medium leading-tight">{label}</span>
+              </button>
+              <InfoTip id={id} align={i % 3 === 2 ? 'right' : i % 3 === 1 ? 'center' : 'left'} className="absolute right-1 top-1" />
             </div>
-          )}
+          ))}
+        </div>
 
-          <button
-            onClick={async () => {
-              setComplianceResult({ status: 'loading', messages: ['Checking the plan against the building code...'] });
-              try {
-                const res = await fetch(`${API_URL}/api/ai/compliance`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ elements: canvasElements })
-                });
-                const data = await res.json();
-                setComplianceResult({ status: data.status, messages: data.messages });
-              } catch (err) {
-                console.error(err);
-                setComplianceResult({ status: 'warning', messages: ['Network error. Could not connect to AI.'] });
-              }
-            }}
-            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
-          >
-            <span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> Ask AI about the building code</span>
-            <ChevronRight className="h-3 w-3 text-zinc-600" />
-          </button>
+        <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
+          
+          <div>
+            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3">Live Computations</h3>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs py-1">
+                <span className="flex items-center gap-2 text-zinc-300"><Box className="w-3.5 h-3.5" /> 3D Extrusion</span>
+                <span className="text-emerald-400 text-[10px]">Active</span>
+              </div>
+              <div className="flex flex-col gap-2 py-2 border-t border-zinc-900 mt-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-2 text-zinc-300"><Sun className="w-3.5 h-3.5" /> Solar Sim (SunCalc)</span>
+                  <span className="text-zinc-500 font-mono text-[10px]">{Math.floor(timeOfDay)}:00</span>
+                </div>
+                <input 
+                  type="range" 
+                  min="0" 
+                  max="24" 
+                  step="0.5" 
+                  value={timeOfDay} 
+                  onChange={(e) => setTimeOfDay(Number(e.target.value))} 
+                  className="w-full accent-white h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer" 
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="h-px bg-zinc-800/50 w-full"></div>
+
+          <div>
+            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3 flex items-center justify-between">
+              <span className="flex items-center gap-2"><Layers className="w-3.5 h-3.5" /> Vector Elements</span>
+            </h3>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
+                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-zinc-400"></div> Walls</span>
+                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'wall').length}</span>
+              </div>
+              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
+                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-yellow-400"></div> Doors</span>
+                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'door').length}</span>
+              </div>
+              <div className="flex items-center justify-between group cursor-pointer px-2 py-2 -mx-2 rounded hover:bg-zinc-900 transition-colors">
+                <span className="flex items-center gap-2 text-xs text-zinc-300"><div className="w-1.5 h-1.5 bg-blue-400"></div> Windows</span>
+                <span className="text-xs text-zinc-500 font-mono">{(canvasElements || []).filter(el => el.type === 'window').length}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-px bg-zinc-800/50 w-full"></div>
+
+          <div>
+            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3">Assistants</h3>
+            <div className="space-y-2">
+              <button 
+                onClick={async () => {
+                  setComplianceResult({ status: 'loading', messages: ['Analyzing structural integrity with AI...'] });
+                  try {
+                    const res = await fetch(`${API_URL}/api/ai/compliance`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ elements: canvasElements })
+                    });
+                    const data = await res.json();
+                    setComplianceResult({ status: data.status, messages: data.messages });
+                  } catch (err) {
+                    console.error(err);
+                    setComplianceResult({ status: 'warning', messages: ['Network error. Could not connect to AI.'] });
+                  }
+                }}
+                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
+              >
+                <span className="flex items-center gap-2 text-zinc-300"><MessageSquare className="w-4 h-4 text-white" /> Code Compliance RAG</span>
+                <ChevronRight className="w-3 h-3 text-zinc-600" />
+              </button>
+              <button 
+                onClick={() => setShowCostModal(true)}
+                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
+              >
+                <span className="flex items-center gap-2 text-zinc-300"><Calculator className="w-4 h-4 text-white" /> Live Cost Takeoff</span>
+                <span className="text-emerald-400 font-mono">{money(costData.total)}</span>
+              </button>
+            </div>
+          </div>
+
         </div>
 
       </aside>
@@ -860,26 +906,6 @@ export default function Studio() {
           <BudgetPanel elements={canvasElements} setElements={(els) => setCanvasElements(cleanElements(els))} costs={costData}
             projectId={projectId} apiUrl={API_URL} onClose={() => setToolPanel(null)} />
         )}
-        {/* the plan tools, a slim rail down the canvas's left edge: AI ones first, named on hover */}
-        <div className="absolute left-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur">
-          {/* the plan tools: AI ones first, then snapping and the rooms list; icons, named on hover */}
-          {[
-            { id: 'layout', icon: LayoutTemplate, label: 'AI Layout: a plan from a description', onClick: () => openTool('layout'), on: toolPanel === 'layout', ai: true },
-            { id: 'edit', icon: Wand2, label: 'AI Edit: change the plan in words', onClick: () => openTool('edit'), on: toolPanel === 'edit', ai: true },
-            { id: 'detect', icon: ScanLine, label: 'Auto Detect: rooms from the walls you drew', onClick: () => openTool('detect'), on: toolPanel === 'detect', ai: true },
-            { id: 'concept', icon: ImageIcon, label: 'Concept Viz: a quick picture of the plan', onClick: () => openTool('concept'), on: toolPanel === 'concept', ai: true },
-            { id: 'rooms', icon: Home, label: 'Rooms: names and sizes', onClick: () => openTool('rooms'), on: toolPanel === 'rooms' },
-            { id: 'snap', icon: Magnet, label: smartSnap ? 'Smart Snap is on' : 'Smart Snap is off', onClick: toggleSmartSnap, on: smartSnap },
-          ].map(({ id, icon: Icon, label, onClick, on, ai }) => (
-            <button key={id} onClick={onClick} aria-pressed={on} title={label} aria-label={label}
-              className={`group relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${on ? 'bg-indigo-500 text-white' : ai ? 'text-indigo-300 hover:bg-indigo-500/15' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>
-              <Icon className="h-3.5 w-3.5" />
-              <span className="pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] text-zinc-200 shadow-xl group-hover:block">{label}</span>
-            </button>
-          ))}
-
-        </div>
-
         <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-zinc-900/95 border border-zinc-800 p-1.5 rounded-full shadow-2xl backdrop-blur">
 
           <button 

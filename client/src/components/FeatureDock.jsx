@@ -144,7 +144,7 @@ export default function FeatureDock({ open, setOpen, groups, next = [] }) {
             {next.length > 0 && (
               <section className="space-y-2 px-3 pb-4 pt-4">
                 <h3 className="px-1 text-[10px] font-bold uppercase tracking-widest text-zinc-500">Next step</h3>
-                {next.map((it, i) => <NextCard key={it.id} item={it} run={run} first={i === 0} />)}
+                {next.map(it => <NextCard key={it.id} item={it} run={run} />)}
               </section>
             )}
             <div className="border-t border-zinc-800/70 px-3 py-2">
