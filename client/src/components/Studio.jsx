@@ -722,29 +722,6 @@ export default function Studio() {
           </button>
         </div>
 
-        <div className="p-3 border-b border-zinc-800 grid grid-cols-3 gap-1.5">
-          {[
-            { id: 'detect', icon: ScanLine, label: 'Auto Detect', onClick: () => openTool('detect'), on: toolPanel === 'detect' },
-            { id: 'snap', icon: Magnet, label: smartSnap ? 'Snap: On' : 'Smart Snap', onClick: toggleSmartSnap, on: smartSnap },
-            { id: 'layout', icon: LayoutTemplate, label: 'AI Layout', onClick: () => openTool('layout'), on: toolPanel === 'layout' },
-            { id: 'edit', icon: Wand2, label: 'AI Edit', onClick: () => openTool('edit'), on: toolPanel === 'edit' },
-            { id: 'rooms', icon: Home, label: 'Rooms', onClick: () => openTool('rooms'), on: toolPanel === 'rooms' },
-            { id: 'concept', icon: ImageIcon, label: 'Concept Viz', onClick: () => openTool('concept'), on: toolPanel === 'concept' },
-          ].map(({ id, icon: Icon, label, onClick, on }, i) => (
-            <div key={id} className="relative">
-              <button
-                onClick={onClick}
-                aria-pressed={on}
-                className={`flex w-full flex-col items-center justify-center rounded px-2 py-2.5 transition-colors ${on ? 'bg-indigo-500/15 text-indigo-200' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'}`}
-              >
-                <Icon className="mb-1.5 h-4 w-4" />
-                <span className="text-center text-[10px] font-medium leading-tight">{label}</span>
-              </button>
-              <InfoTip id={id} align={i % 3 === 2 ? 'right' : i % 3 === 1 ? 'center' : 'left'} className="absolute right-1 top-1" />
-            </div>
-          ))}
-        </div>
-
         <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
           {/* the house in a few numbers; the cost opens the breakdown */}
           {(() => {
@@ -769,7 +746,7 @@ export default function Studio() {
                     </button>
                   </>
                 ) : (
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">Draw walls, or use AI Layout above to start from a description.</p>
+                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">Draw walls, or use AI Layout (the first button on the canvas's left edge) to start from a description.</p>
                 )}
               </div>
             );
@@ -883,7 +860,27 @@ export default function Studio() {
           <BudgetPanel elements={canvasElements} setElements={(els) => setCanvasElements(cleanElements(els))} costs={costData}
             projectId={projectId} apiUrl={API_URL} onClose={() => setToolPanel(null)} />
         )}
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1.5 rounded-full shadow-2xl">
+        {/* the plan tools, a slim rail down the canvas's left edge: AI ones first, named on hover */}
+        <div className="absolute left-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/95 p-1.5 shadow-2xl backdrop-blur">
+          {/* the plan tools: AI ones first, then snapping and the rooms list; icons, named on hover */}
+          {[
+            { id: 'layout', icon: LayoutTemplate, label: 'AI Layout: a plan from a description', onClick: () => openTool('layout'), on: toolPanel === 'layout', ai: true },
+            { id: 'edit', icon: Wand2, label: 'AI Edit: change the plan in words', onClick: () => openTool('edit'), on: toolPanel === 'edit', ai: true },
+            { id: 'detect', icon: ScanLine, label: 'Auto Detect: rooms from the walls you drew', onClick: () => openTool('detect'), on: toolPanel === 'detect', ai: true },
+            { id: 'concept', icon: ImageIcon, label: 'Concept Viz: a quick picture of the plan', onClick: () => openTool('concept'), on: toolPanel === 'concept', ai: true },
+            { id: 'rooms', icon: Home, label: 'Rooms: names and sizes', onClick: () => openTool('rooms'), on: toolPanel === 'rooms' },
+            { id: 'snap', icon: Magnet, label: smartSnap ? 'Smart Snap is on' : 'Smart Snap is off', onClick: toggleSmartSnap, on: smartSnap },
+          ].map(({ id, icon: Icon, label, onClick, on, ai }) => (
+            <button key={id} onClick={onClick} aria-pressed={on} title={label} aria-label={label}
+              className={`group relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${on ? 'bg-indigo-500 text-white' : ai ? 'text-indigo-300 hover:bg-indigo-500/15' : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'}`}>
+              <Icon className="h-3.5 w-3.5" />
+              <span className="pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] text-zinc-200 shadow-xl group-hover:block">{label}</span>
+            </button>
+          ))}
+
+        </div>
+
+        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-zinc-900/95 border border-zinc-800 p-1.5 rounded-full shadow-2xl backdrop-blur">
 
           <button 
             onClick={() => setDrawingMode(drawingMode === 'wall' ? null : 'wall')}
@@ -927,6 +924,7 @@ export default function Studio() {
           )}
           
           <div className="w-px h-6 bg-zinc-800 mx-1"></div>
+
 
           <button 
             onClick={() => { setToolPanel(null); setShowFurnitureCatalog(!showFurnitureCatalog); }}
