@@ -257,3 +257,71 @@ class Apartments(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Basement(unittest.TestCase):
+    """A basement under a generated house: ramp or lift by the road, no overlaps, stair both ends."""
+    @staticmethod
+    def make(pw, pd, facing, cars, seed=1):
+        import asyncio, random
+        import main
+        random.seed(seed)
+        return asyncio.run(main.generate_floor_plan(main.AIPrompt(prompt="3 bhk house", plot_width_m=pw, plot_depth_m=pd,
+                                                                   facing=facing, basement={"cars": cars, "uses": ["theatre", "gym"]})))
+
+    def box(self, e):
+        return (e["left"], e["top"] - e["height"] / 2, e["left"] + e["width"], e["top"] + e["height"] / 2)
+
+    def overlap(self, a, b):
+        return min(a[2], b[2]) - max(a[0], b[0]) > 2 and min(a[3], b[3]) - max(a[1], b[1]) > 2
+
+    def check(self, r, facing):
+        els = r["elements"]
+        base = [e for e in els if e.get("floor") == -1]
+        rooms = [e for e in base if e["type"] == "room"]
+        self.assertTrue(rooms)
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                self.assertFalse(self.overlap(self.box(a), self.box(b)), f"{a['name']} overlaps {b['name']}")
+        self.assertEqual(sum(e["type"] == "stairs" for e in base), 1)
+        self.assertEqual(sum(bool(e["type"] == "stairs" and e.get("arrival")) for e in els if e.get("floor") == 1), 1)
+        rep = r["basement"]
+        if rep["access"]:
+            self.assertEqual(sum(1 for e in base if e["type"] == "door" and e.get("garage")), 1)
+            self.assertEqual(sum(e["type"] == "furniture_car" for e in base), rep["bays"])
+            way = next(e for e in els if e.get("floor") == 1 and e.get("kind") in ("ramp", "carlift"))
+            ground = [e for e in els if (e.get("floor") or 1) == 1 and e["type"] == "room" and not e.get("basement")]
+            for g in ground:
+                self.assertFalse(self.overlap(self.box(way), self.box(g)), f"ramp over {g['name']}")
+            # the ramp reaches out to the road: past the house on the road side
+            gx0 = min(self.box(g)[0] for g in ground); gy0 = min(self.box(g)[1] for g in ground)
+            gx1 = max(self.box(g)[2] for g in ground); gy1 = max(self.box(g)[3] for g in ground)
+            wb = self.box(way)
+            past = {"S": wb[3] > gy1, "N": wb[1] < gy0, "E": wb[2] > gx1, "W": wb[0] < gx0}[facing]
+            self.assertTrue(past, f"the way down doesn't reach the {facing} road")
+            if way["kind"] == "ramp":
+                self.assertEqual(tuple(way["slope"]), {"S": (0, -1), "N": (0, 1), "E": (-1, 0), "W": (1, 0)}[facing])
+
+    def test_ramp_on_every_side(self):
+        for f in "SENW":
+            r = self.make(18, 32, f, 2)
+            self.assertEqual(r["basement"]["access"], "ramp", f)
+            self.check(r, f)
+
+    def test_short_plot_gets_a_car_lift(self):
+        r = self.make(14, 18, "S", 1)
+        self.assertEqual(r["basement"]["access"], "lift")
+        self.check(r, "S")
+
+    def test_no_cars_just_rooms(self):
+        r = self.make(10, 15, "E", 0)
+        self.assertIsNone(r["basement"]["access"])
+        self.assertIn("Pump & electrical", " ".join(r["basement"]["rooms"]))
+        self.check(r, "E")
+
+    def test_redrawing_replaces_the_old_basement(self):
+        import basement
+        r = self.make(18, 32, "S", 1)
+        els, rep, _ = basement.add(r["elements"], {"facing": "S", "plot_m": [18, 32], "setbacks_m": {"front": 3.2, "rear": 1.5}}, 2, ["store"])
+        self.assertEqual(sum(e["type"] == "stairs" and e.get("floor") == -1 for e in els), 1)
+        self.assertEqual(sum(e.get("kind") in ("ramp", "carlift") for e in els), 1)

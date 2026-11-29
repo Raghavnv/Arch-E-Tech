@@ -718,6 +718,8 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
           type: el.type,
           swing: el.swing,
           hinge: el.hinge,
+          garage: el.garage,
+          slope: el.slope,
           kind: el.kind,
           name: el.name,
           area: el.area,

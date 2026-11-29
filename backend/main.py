@@ -70,6 +70,8 @@ class AIPrompt(BaseModel):
     vastu: bool | None = None
     # outdoor spaces ticked on the form: {"patio": bool, "balcony": bool, "terrace": bool}
     outdoor: dict | None = None
+    # a basement: {"cars": 0-4, "uses": ["theatre", "gym", "store", ...]}
+    basement: dict | None = None
 
 class AIChatRequest(BaseModel):
     message: str
@@ -920,7 +922,35 @@ async def generate_floor_plan(payload: AIPrompt):
                 res["notes"] = (res.get("notes") or []) + notes
         except Exception as e:                       # the house itself is still good
             print(f"Outdoor spaces failed: {e}")
+    if isinstance(res, dict) and res.get("elements") and payload.basement:
+        import basement
+        try:
+            els, report, notes = basement.add(res["elements"], res.get("site"), payload.basement.get("cars", 1),
+                                              payload.basement.get("uses") or ["store"], random.Random())
+            res["elements"] = els
+            res["basement"] = report
+            res["notes"] = (res.get("notes") or []) + notes
+        except ValueError as e:
+            res["notes"] = (res.get("notes") or []) + [f"No basement: {e}"]
     return res
+
+
+class BasementRequest(BaseModel):
+    elements: list
+    site: dict | None = None
+    cars: int = 1
+    uses: list[str] = ["store"]
+
+
+@app.post("/api/ai/add-basement")
+def add_basement(req: BasementRequest):
+    """A basement under a plan that already exists: ramp or car lift, parking, stair and rooms."""
+    import basement
+    try:
+        els, report, notes = basement.add(req.elements, req.site, req.cars, req.uses)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"elements": els, "basement": report, "notes": notes}
 
 
 async def _generate_floor_plan(payload: AIPrompt):
@@ -1034,6 +1064,11 @@ def _site_for(payload, asked):
     small = w < 15
     front, rear, side = max(1.0 if small else 1.5, 0.1 * d), (0.75 if small else 1.5), (0.5 if small else 1.0)
     along, deep = w - 2 * side, d - front - rear            # parallel to the road, away from it
+    if (payload.basement or {}).get("cars"):                # leave a strip beside the house for the ramp
+        import basement
+        strip = basement.strip_needed(1) - side
+        if along - strip >= basement.UNDER + basement.BAY_D + 1:     # else no car could turn in below anyway
+            along -= strip
     if along < 3 or deep < 3:
         return None, None
     # plan coordinates have north up: a north / south road runs east-west along the frontage

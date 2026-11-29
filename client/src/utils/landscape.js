@@ -20,7 +20,7 @@ import { frontOf } from './facade.js';
  */
 export const U = 20;                         // plan units per metre
 const G = 0.25;                              // grid cell, metres
-const OPEN_AIR = new Set(['patio', 'balcony', 'terrace', 'deck']);
+const OPEN_AIR = new Set(['patio', 'balcony', 'terrace', 'deck', 'ramp', 'carlift']);
 
 // ------------------------------------------------------------------------------------------------
 // Climate
@@ -182,7 +182,8 @@ export function housePlacement(elements, site = {}, opts = {}) {
   const W = opts.plotW || site?.plot_m?.[0] || Math.round((hw + 2 * Math.max(1.5, sb.sides || 0)) * 2) / 2;
   const D = opts.plotD || site?.plot_m?.[1] || Math.round((hd + Math.max(3, sb.front || 0) + Math.max(2, sb.rear || 0)) * 2) / 2;
   const free = D - hd;
-  const want = opts.frontYard ?? Math.max(sb.front || 0, Math.min(free - Math.max(sb.rear || 1, 1), Math.max(3, free * 0.55)));
+  const ramp = boxes.some(b => b.kind === 'ramp' || b.kind === 'carlift');   // a basement ramp starts at the gate
+  const want = ramp ? 0 : opts.frontYard ?? Math.max(sb.front || 0, Math.min(free - Math.max(sb.rear || 1, 1), Math.max(3, free * 0.55)));
   const fy = Math.max(0, Math.min(free, want));
   const ox = Math.max(0, (W - hw) / 2), oy = D - fy - hd;
   boxes.forEach(b => { b.x0 += ox; b.x1 += ox; b.y0 += oy; b.y1 += oy; });
@@ -383,6 +384,8 @@ export function design(elements, site, opts = {}) {
   // ---- 1b. a block of flats: the drive into the stilt, visitor parking, and a clear lane for fire tenders
   const apt = site?.building && typeof site.building === 'object' ? site.building : null;
   let stiltDrive = null;
+  const rampBox = house.find(b => (b.kind === 'ramp' || b.kind === 'carlift') && D - b.y1 < 0.5);
+  if (rampBox) stiltDrive = { x: rampBox.x0, w: rampBox.x1 - rampBox.x0 };    // the gate opens onto the ramp
   if (apt) {
     const flats = apt.flats_total || 1;
     const park = house.filter(b => b.kind === 'parking' && hy1 - b.y1 < 0.5);

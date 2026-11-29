@@ -3,7 +3,8 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { 
   Menu, MousePointer2, Box, Home, PenTool, LayoutTemplate, 
   Settings, Save, FileText, ChevronRight, Calculator, CheckCircle, 
-  AlertTriangle, X, Maximize, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2 
+  AlertTriangle, X, Maximize, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2,
+  ArrowDownToLine,
 } from 'lucide-react';
 import Canvas2D from './Canvas2D';
 import Canvas3D from './Canvas3D';
@@ -19,6 +20,7 @@ import CompareOptions from './CompareOptions';
 import PhotoMatch from './PhotoMatch';
 import LandscapePanel from './LandscapePanel';
 import BuildingPanel from './BuildingPanel';
+import BasementPanel from './BasementPanel';
 import { design } from '../utils/landscape';
 import MaterialScan from './MaterialScan';
 import ShoppingList from './ShoppingList';
@@ -121,6 +123,14 @@ export default function Studio() {
   const [timeOfDay, setTimeOfDay] = useState(12);
   // the saved garden, redrawn round the current plan, for the 3D view
   const garden3D = useMemo(() => (projectSite?.landscape ? design(canvasElements, projectSite, projectSite.landscape) : null), [canvasElements, projectSite]);
+  // the plot and the project's extras (garden, basement, building) live on the project's site
+  const saveSite = async (site) => {
+    setProjectSite(site);
+    if (!projectId) return;
+    const res = await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
+    if (!res.ok) throw new Error(`Couldn't save (${res.status}).`);
+  };
+  const hasBasement = canvasElements.some(e => e.floor === -1);
   const totalFloors = Math.min(9, Math.max(3, usedFloors + 1));   // one empty floor above, up to 9
   const [isSaving, setIsSaving] = useState(false);
   const [complianceResult, setComplianceResult] = useState(null);
@@ -674,6 +684,7 @@ export default function Studio() {
               onChange={(e) => setActiveFloor(Number(e.target.value))}
               className="w-[6.5rem] shrink-0 bg-zinc-900 border border-zinc-700 text-xs text-white rounded-md px-1.5 py-1 focus:outline-none"
             >
+              {hasBasement && <option value={-1}>Basement</option>}
               {[...Array(totalFloors)].map((_, i) => (
                 <option key={i+1} value={i+1}>{i === 0 ? 'Ground floor' : `Floor ${i + 1}`}{i < usedFloors ? '' : ' (empty)'}</option>
               ))}
@@ -842,6 +853,20 @@ export default function Studio() {
             }} />
         )}
         {toolPanel === 'trades' && <TradeLists elements={canvasElements} projectName={projectName} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
+        {toolPanel === 'basement' && <BasementPanel key={projectSite?.basement ? `${projectSite.basement.cars}-${projectSite.basement.rooms?.join()}` : 'none'} report={projectSite?.basement} notes={projectSite?.basement_notes || []} has={hasBasement}
+          onApply={async ({ cars, uses }) => {
+            const res = await fetch(`${API_URL}/api/ai/add-basement`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements: canvasElements, site: projectSite, cars, uses }) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.elements) throw new Error(typeof data.detail === 'string' ? data.detail : `The server answered ${res.status}.`);
+            setCanvasElements(cleanElements(data.elements)); setActiveFloor(-1);
+            await saveSite({ ...(projectSite || {}), basement: data.basement, basement_notes: data.notes || [] });
+          }}
+          onRemove={async () => {
+            setCanvasElements(canvasElements.filter(e => e.floor !== -1 && !e.basement)); setActiveFloor(1);
+            const { basement, basement_notes, ...rest } = projectSite || {};       // eslint-disable-line no-unused-vars
+            await saveSite(rest);
+          }}
+          onClose={() => setToolPanel(null)} />}
         {toolPanel === 'building' && <BuildingPanel building={projectSite?.building} notes={projectSite?.notes || []} changes={projectSite?.changes || []}
           onFix={projectSite?.request ? async () => {
             const res = await fetch(`${API_URL}/api/ai/generate-building`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...projectSite.request, fit_rules: true }) });
@@ -976,12 +1001,12 @@ export default function Studio() {
                 ))}
               </div>
               <InfoTip id="roof" align="center" />
-              {usedFloors > 1 && !walkthroughMode && (
+              {(usedFloors > 1 || hasBasement) && !walkthroughMode && (
                 <button
                   onClick={() => setStacked(v => !v)}
                   className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${stacked ? 'bg-zinc-200 text-zinc-950 border border-zinc-200' : 'bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white'}`}
                 >
-                  <Layers className="w-4 h-4" /> {stacked ? `All ${usedFloors} floors` : `${activeFloor === 1 ? 'Ground floor' : `Floor ${activeFloor}`} only`}
+                  <Layers className="w-4 h-4" /> {stacked ? `All ${usedFloors + (hasBasement ? 1 : 0)} floors` : `${activeFloor === -1 ? 'Basement' : activeFloor === 1 ? 'Ground floor' : `Floor ${activeFloor}`} only`}
                 </button>
               )}
             </>
@@ -1199,6 +1224,8 @@ export default function Studio() {
             onClick: () => setCompareOpen(true) },
           { id: 'garden', icon: Trees, label: 'Garden & landscape', desc: 'Drive, lawn, trees, kitchen garden and planting round the house, costed',
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setGardenOpen(true) },
+          { id: 'basement', icon: ArrowDownToLine, label: 'Basement', desc: 'Parking down a ramp or car lift, a stair and rooms below', active: toolPanel === 'basement',
+            disabled: !canvasElements.some(e => e.type === 'room' && (e.floor || 1) === 1), onClick: () => setToolPanel(t => (t === 'basement' ? null : 'basement')) },
           ...(projectSite?.building ? [{ id: 'building', icon: Building2, label: 'The building', desc: 'Flats, floor area ratio, parking and the rules', active: toolPanel === 'building',
             onClick: () => setToolPanel(t => (t === 'building' ? null : 'building')) }] : []),
           { id: 'fitted', icon: ChefHat, label: 'Kitchen & wardrobes', desc: 'Modular kitchen and fitted wardrobes', disabled: !canvasElements.some(e => e.type === 'room'),
@@ -1207,8 +1234,6 @@ export default function Studio() {
             onClick: () => setImportOpen(true) },
           { id: 'render', icon: Sparkles, label: isCapturingForRender ? 'Opening…' : 'Photo Render', desc: 'Every room as a photo', info: 'render', accent: true,
             onClick: handleOpenRenderStudio },
-          { id: 'concept', icon: ImageIcon, label: 'Concept Viz', desc: '3D cutaway or exterior image', info: 'concept', active: toolPanel === 'concept',
-            onClick: () => openTool('concept') },
           { id: 'services', icon: Zap, label: 'Electrical & plumbing', desc: 'Light, power and water points', active: toolPanel === 'services',
             onClick: () => setToolPanel(t => (t === 'services' ? null : 'services')) },
           { id: 'comfort', icon: Sun, label: 'Daylight & comfort', desc: 'Light, sun, heat and air in every room', active: toolPanel === 'comfort',

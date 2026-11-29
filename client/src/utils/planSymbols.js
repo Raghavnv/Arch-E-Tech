@@ -87,9 +87,12 @@ const FLOORS = {
   staircase:      { tint: 'rgba(192,132,252,0.10)', pattern: 'tile' },
   lift:           { tint: 'rgba(113,113,122,0.30)', pattern: 'tile' },
   parking:        { tint: 'rgba(113,113,122,0.14)', pattern: 'tile' },
+  ramp:           { tint: 'rgba(161,161,170,0.16)', pattern: 'tile' },
+  carlift:        { tint: 'rgba(234,179,8,0.14)', pattern: 'tile' },
 };
 
-export function drawRoom(ctx, w, h, { kind, flooring, blueprint = false } = {}) {
+export function drawRoom(ctx, w, h, { kind, flooring, blueprint = false, slope } = {}) {
+  if (kind === 'ramp') { drawRamp(ctx, w, h, slope || [0, -1], blueprint); return; }
   const fin = flooring && FLOOR_BY_ID[flooring];
   const f = fin ? { pattern: fin.group === 'Wood' ? 'wood' : 'tile' } : (FLOORS[kind] || FLOORS.living);
   const x = -w / 2, y = -h / 2;
@@ -180,7 +183,52 @@ export function drawRoomLabel(ctx, room, blueprint = false) {
 // -------------------------------------------------------------------------------------------
 // Openings
 // -------------------------------------------------------------------------------------------
-export function drawDoor(ctx, w, h, { swing = 1, hinge = 1, bg = '#0f0e0d', blueprint = false } = {}) {
+/** A car ramp: ribs across the slope, an arrow pointing down it and DN at its foot. */
+function drawRamp(ctx, w, h, [sx, sy], blueprint) {
+  const x = -w / 2, y = -h / 2;
+  const alongY = Math.abs(sy) >= Math.abs(sx);
+  ctx.fillStyle = blueprint ? 'transparent' : 'rgba(161,161,170,0.16)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = blueprint ? 'rgba(255,255,255,0.5)' : 'rgba(228,228,231,0.28)';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  if (alongY) for (let gy = y + 7; gy < y + h; gy += 7) { ctx.moveTo(x + 4, gy); ctx.lineTo(x + w - 4, gy); }
+  else for (let gx = x + 7; gx < x + w; gx += 7) { ctx.moveTo(gx, y + 4); ctx.lineTo(gx, y + h - 4); }
+  ctx.stroke();
+  // retaining walls along both sides
+  ctx.fillStyle = blueprint ? '#ffffff' : '#d4d4d8';
+  if (alongY) { ctx.fillRect(x, y, 5, h); ctx.fillRect(x + w - 5, y, 5, h); } else { ctx.fillRect(x, y, w, 5); ctx.fillRect(x, y + h - 5, w, 5); }
+  // the arrow, from the top of the ramp to its foot
+  const len = (alongY ? h : w) * 0.7, dx = alongY ? 0 : Math.sign(sx), dy = alongY ? Math.sign(sy) : 0;
+  const x0 = -dx * len / 2, y0 = -dy * len / 2, x1 = dx * len / 2, y1 = dy * len / 2;
+  ctx.strokeStyle = '#facc15'; ctx.fillStyle = '#facc15'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - dx * 8 - dy * 5, y1 - dy * 8 + dx * 5); ctx.lineTo(x1 - dx * 8 + dy * 5, y1 - dy * 8 - dx * 5); ctx.closePath(); ctx.fill();
+  ctx.font = 'bold 8px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('DN', x1 + dx * 9 + (alongY ? 10 : 0), y1 + dy * 9 + (alongY ? 0 : 10));
+}
+
+/** A sectional garage door on plan: the opening, and the door's track running back into the garage, dashed. */
+function drawGarageDoor(ctx, w, { swing = 1, bg = '#0f0e0d', blueprint = false }) {
+  const t = WALL_T + 1;
+  const accent = '#facc15';
+  ctx.fillStyle = bg;
+  ctx.fillRect(-w / 2, -t / 2, w, t);
+  ctx.fillStyle = blueprint ? '#ffffff' : '#e4e4e7';
+  ctx.fillRect(-w / 2 - 1, -t / 2, 2.5, t);
+  ctx.fillRect(w / 2 - 1.5, -t / 2, 2.5, t);
+  ctx.fillStyle = 'rgba(250,204,21,0.8)';
+  ctx.fillRect(-w / 2 + 1.5, -1, w - 3, 2);                  // the closed door
+  const run = 50 * swing;                                      // 2.5 m of track overhead
+  ctx.setLineDash([3, 2.5]); ctx.strokeStyle = 'rgba(250,204,21,0.55)'; ctx.lineWidth = 0.9;
+  ctx.strokeRect(-w / 2 + 1.5, Math.min(0, run), w - 3, Math.abs(run));
+  ctx.setLineDash([]);
+  ctx.fillStyle = accent; ctx.font = 'bold 7px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('GARAGE DOOR', 0, run / 2);
+}
+
+export function drawDoor(ctx, w, h, { swing = 1, hinge = 1, bg = '#0f0e0d', blueprint = false, garage = false } = {}) {
+  if (garage) { drawGarageDoor(ctx, w, { swing, bg, blueprint }); return; }
   const t = WALL_T + 1;
   const wall = blueprint ? '#ffffff' : '#e4e4e7';
   const accent = '#facc15';
@@ -440,6 +488,8 @@ export function installSymbol(rect) {
       swing: this.swing ?? 1,
       hinge: this.hinge ?? 1,
       kind: this.kind,
+      slope: this.slope,
+      garage: this.garage,
       flooring: this.flooring,
       name: this.name,
       area: this.area,

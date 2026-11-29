@@ -56,7 +56,15 @@ function Tree({ x, z, c, h, palm }) {
   );
 }
 
-export default function Garden3D({ garden: g }) {
+// a rectangle less the holes in it (ramps), as rectangles
+const minus = (r, h) => {
+  const x0 = Math.max(r.x, h.x), x1 = Math.min(r.x + r.w, h.x + h.w), z0 = Math.max(r.z, h.z), z1 = Math.min(r.z + r.d, h.z + h.d);
+  if (x0 >= x1 || z0 >= z1) return [r];
+  return [{ x: r.x, z: r.z, w: r.w, d: z0 - r.z }, { x: r.x, z: z1, w: r.w, d: r.z + r.d - z1 },
+    { x: r.x, z: z0, w: x0 - r.x, d: z1 - z0 }, { x: x1, z: z0, w: r.x + r.w - x1, d: z1 - z0 }].filter(p => p.w > 0.01 && p.d > 0.01);
+};
+
+export default function Garden3D({ garden: g, holes = [] }) {
   const parts = useMemo(() => {
     if (!g || g.error) return null;
     const plot = rectToPlan(g, 0, 0, g.W, g.D);
@@ -84,11 +92,13 @@ export default function Garden3D({ garden: g }) {
   const { plot, zones, trees, shrubs, walls } = parts;
   return (
     <group>
-      {/* the plot's soil, just under the garden surfaces */}
-      <mesh position={[(plot.x0 + plot.x1) / 2, -0.02, (plot.y0 + plot.y1) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[plot.x1 - plot.x0, plot.y1 - plot.y0]} />
-        <meshStandardMaterial color="#5a4a38" roughness={1} />
-      </mesh>
+      {/* the plot's soil, just under the garden surfaces, open where a ramp goes down */}
+      {holes.reduce((acc, h) => acc.flatMap(r => minus(r, h)), [{ x: plot.x0, z: plot.y0, w: plot.x1 - plot.x0, d: plot.y1 - plot.y0 }]).map((p, i) => (
+        <mesh key={i} position={[p.x + p.w / 2, -0.02, p.z + p.d / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[p.w, p.d]} />
+          <meshStandardMaterial color="#5a4a38" roughness={1} />
+        </mesh>
+      ))}
       {zones.map((z, i) => {
         const look = LOOK[z.kind] || { color: '#777', h: 0.05 };
         return (

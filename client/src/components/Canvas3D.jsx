@@ -21,6 +21,9 @@ const WINDOW_SILL_HEIGHT = 0.9;
 const WINDOW_HEADER_HEIGHT = 2.2;
 const PLAYER_HEIGHT = 1.7;
 const FLOOR_TO_FLOOR = 3.2;   // storey height: 3.0 m walls + 0.2 m slab
+const GARAGE_HEIGHT = 2.5;    // a basement garage door's opening
+// floor 1 is the ground; the basement is floor -1, one storey below it
+const levelY = (level) => (level > 0 ? level - 1 : level) * FLOOR_TO_FLOOR;
 const RAIL_HEIGHT = 1.05;
 const PLAYER_RADIUS = 0.45;
 
@@ -400,7 +403,18 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
     const opCenterX = x0 + opCenterS * ux;
     const opCenterZ = z0 + opCenterS * uz;
 
-    if (op.type === 'door') {
+    if (op.type === 'door' && op.raw?.garage) {
+      solid.push([op.start, op.end, GARAGE_HEIGHT, WALL_HEIGHT]);
+      segments.push(
+        <mesh key={`garage-lintel-${idx}`} position={[opCenterX, GARAGE_HEIGHT + (WALL_HEIGHT - GARAGE_HEIGHT) / 2, opCenterZ]} rotation={[0, rotY, 0]} castShadow receiveShadow>
+          <boxGeometry args={[opLen, WALL_HEIGHT - GARAGE_HEIGHT, depth]} />
+          <WallMaterial matProps={matProps} />
+        </mesh>,
+        <group key={`garage-door-${idx}`} position={[opCenterX, 0, opCenterZ]} rotation={[0, rotY, 0]}>
+          <GarageDoor w={opLen} h={GARAGE_HEIGHT} depth={depth} finish={op.raw.finish} />
+        </group>,
+      );
+    } else if (op.type === 'door') {
       // DOORWAY OPENING:
       // A. Lintel/Header above the door (wall material)
       const lintelHeight = WALL_HEIGHT - DOOR_HEIGHT;
@@ -966,7 +980,7 @@ function StoreySlab({ rooms, holes }) {
 }
 
 // outdoor spaces: open to the sky, so no roof, ceiling or slab over them
-export const OPEN_AIR = new Set(['balcony', 'patio', 'terrace', 'deck']);
+export const OPEN_AIR = new Set(['balcony', 'patio', 'terrace', 'deck', 'ramp', 'carlift']);
 const LIT = new Set(['living', 'dining', 'lounge', 'kitchen', 'master_bedroom', 'bedroom', 'study', 'bathroom', 'utility', 'closet', 'balcony', 'hallway']);
 
 /** A ceiling over every room, in its chosen design, and its light fitting: what makes the house feel lived in.
@@ -1110,9 +1124,11 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
   const lightsOn = roofStyle !== 'none' || !isTop;
   return (
     <DayContext.Provider value={isDay}>
-    <group position={[0, (level - 1) * FLOOR_TO_FLOOR, 0]}>
+    <group position={[0, levelY(level), 0]}>
       {level > 1 && <StoreySlab rooms={rooms} holes={holesHere} />}
-      {rooms.map((room, i) => <RoomFloor key={room.id || i} room={room} holes={holesHere} />)}
+      {rooms.filter(r => r.kind !== 'ramp' && r.kind !== 'carlift').map((room, i) => <RoomFloor key={room.id || i} room={room} holes={holesHere} />)}
+      {rooms.filter(r => r.kind === 'ramp').map((r, i) => <CarRamp key={r.id || i} room={r} />)}
+      {rooms.filter(r => r.kind === 'carlift').map((r, i) => <CarLift key={r.id || i} room={r} />)}
       {wallData.map(wall => <ArchitecturalWall key={wall.id} wall={wall} onPaint={onPaint} rooms={roomRects} />)}
       {standaloneOpenings.map((op, i) => <StandaloneOpening key={op.id || i} el={op} />)}
       {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} />)}
@@ -1376,7 +1392,7 @@ function RoomLabels({ levels }) {
   return levels.flatMap(({ level, elements: els }) => els.filter(e => e.type === 'room' && e.kind !== 'hallway' && e.name).map((r, i) => {
     const q = roomRect(r);
     return (
-      <Html key={`${level}-${r.id || i}`} position={[q.x + q.w / 2, (levels.length > 1 ? level - 1 : 0) * FLOOR_TO_FLOOR + 1.1, q.z + q.d / 2]}
+      <Html key={`${level}-${r.id || i}`} position={[q.x + q.w / 2, (levels.length > 1 ? levelY(level) : 0) + 1.1, q.z + q.d / 2]}
         center distanceFactor={14} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
         <div className="whitespace-nowrap rounded-md bg-black/70 px-2 py-0.5 text-center text-[11px] font-semibold uppercase tracking-wide text-white shadow">
           {r.name}
@@ -1473,6 +1489,8 @@ export default function Canvas3D({
   useEffect(() => { try { localStorage.setItem('studio_3d_labels', showLabels ? '1' : '0'); } catch { /* private mode */ } }, [showLabels]);
   const pose = useRef({ x: 0, z: 0, yaw: 0 });
   const [showGarden, setShowGarden] = useState(true);
+  // the ground is open where a ramp goes down to the basement
+  const rampHoles = useMemo(() => elements.filter(e => e && e.type === 'room' && e.kind === 'ramp' && (e.floor || 1) === 1).map(roomRect), [elements]);
   const gardenOn = !!garden && !garden.error && showGarden;
 
   // Sun calculation using SunCalc
@@ -1541,13 +1559,15 @@ export default function Canvas3D({
           cellSize={0.5}
         />
 
-        {gardenOn && <Garden3D garden={garden} />}
+        {gardenOn && <Garden3D garden={garden} holes={rampHoles} />}
 
         {/* foundation under the whole house */}
-        {!gardenOn && <mesh position={[bounds.centerX, -0.1, bounds.centerZ]} receiveShadow>
-          <boxGeometry args={[bounds.width + 5, 0.2, bounds.depth + 5]} />
-          <meshStandardMaterial color="#2a2724" roughness={0.9} />
-        </mesh>}
+        {!gardenOn && cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], rampHoles).map((p, i) => (
+          <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow>
+            <boxGeometry args={[p.w, 0.2, p.d]} />
+            <meshStandardMaterial color="#2a2724" roughness={0.9} />
+          </mesh>
+        ))}
 
         <FacadeContext.Provider value={facade}>
         {/* every storey at its height; lights inside, the roof on the top one */}
@@ -1642,5 +1662,159 @@ export default function Canvas3D({
         </>
       )}
     </div>
+  );
+}
+
+// =================================================================
+// BASEMENT: the garage door, the ramp down and the car lift
+// =================================================================
+const GARAGE_FINISHES = {
+  charcoal: { panel: '#52565d', groove: '#1f2023', metal: 0.45, rough: 0.4 },
+  wood: { panel: '#7a4f2e', groove: '#3b2616', metal: 0, rough: 0.7 },
+  white: { panel: '#e7e5e1', groove: '#a9a6a0', metal: 0.2, rough: 0.5 },
+};
+
+/** A sectional garage door, closed: five ribbed panels in a slim frame, a glazed top row, a light above. */
+function GarageDoor({ w, h, depth, finish = 'charcoal' }) {
+  const f = GARAGE_FINISHES[finish] || GARAGE_FINISHES.charcoal;
+  const n = 5, frame = 0.07, ph = (h - frame) / n, pw = w - 2 * frame;
+  return (
+    <group>
+      {/* frame */}
+      {[[-w / 2 + frame / 2, h / 2, frame, h], [w / 2 - frame / 2, h / 2, frame, h], [0, h - frame / 2, w, frame]].map(([x, y, fw, fh], i) => (
+        <mesh key={i} position={[x, y, 0]} castShadow>
+          <boxGeometry args={[fw, fh, depth * 1.15]} />
+          <meshStandardMaterial color="#141414" roughness={0.6} metalness={0.4} />
+        </mesh>
+      ))}
+      {/* the panels, with a shadow groove between each and a rib along the middle */}
+      {Array.from({ length: n }).map((_, i) => {
+        const y = ph * (i + 0.5);
+        const top = i === n - 1;
+        return (
+          <group key={i} position={[0, y, 0]}>
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[pw, ph - 0.025, 0.06]} />
+              <meshStandardMaterial color={f.panel} roughness={f.rough} metalness={f.metal} />
+            </mesh>
+            <mesh position={[0, -ph / 2 + 0.006, 0]}>
+              <boxGeometry args={[pw, 0.012, 0.07]} />
+              <meshStandardMaterial color={f.groove} roughness={0.9} />
+            </mesh>
+            {!top && [-1, 1].map(side => (
+              <mesh key={side} position={[0, 0, side * 0.032]}>
+                <boxGeometry args={[pw * 0.96, 0.018, 0.006]} />
+                <meshStandardMaterial color={f.groove} roughness={0.8} />
+              </mesh>
+            ))}
+            {top && Array.from({ length: 4 }).map((__, k) => [-1, 1].map(side => (
+              <mesh key={`${k}${side}`} position={[-pw / 2 + pw * (k + 0.5) / 4, 0, side * 0.032]}>
+                <boxGeometry args={[pw / 4 - 0.12, ph * 0.5, 0.008]} />
+                <meshPhysicalMaterial color="#9fb6c8" roughness={0.08} metalness={0.1} transmission={0.2} opacity={0.85} transparent />
+              </mesh>
+            )))}
+          </group>
+        );
+      })}
+      {/* handle and a light over the door, both faces */}
+      {[-1, 1].map(side => (
+        <group key={side}>
+          <mesh position={[0, 0.45, side * 0.05]}>
+            <boxGeometry args={[0.32, 0.03, 0.03]} />
+            <meshStandardMaterial color="#c9c9c9" metalness={0.9} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, h + 0.18, side * (depth / 2 + 0.05)]}>
+            <boxGeometry args={[0.5, 0.06, 0.08]} />
+            <meshStandardMaterial color="#fff3d6" emissive="#ffe3a3" emissiveIntensity={1.2} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** The ramp down to the basement: a level landing inside the gate, a ribbed concrete slope, retaining
+ *  walls with a low parapet each side and a drain across the bottom. Drawn on the ground floor. */
+function CarRamp({ room }) {
+  const r = roomRect(room);
+  const [sx, sy] = room.slope || [0, -1];
+  const alongZ = Math.abs(sy) >= Math.abs(sx);
+  const L = alongZ ? r.d : r.w, across = alongZ ? r.w : r.d;
+  const wallT = 0.22, W = across - 2 * wallT;
+  const drop = room.drop_m || FLOOR_TO_FLOOR, landing = Math.min(room.landing_m ?? 1, L / 3);
+  const Ls = L - landing, len = Math.hypot(Ls, drop), theta = Math.atan2(drop, Ls);
+  const yaw = Math.atan2(-sx, -sy);
+  const ribs = Math.floor(len / 0.35);
+  return (
+    <group position={[r.x + r.w / 2, 0, r.z + r.d / 2]} rotation={[0, yaw, 0]}>
+      {/* landing */}
+      <mesh position={[0, -0.1, L / 2 - landing / 2]} receiveShadow>
+        <boxGeometry args={[W, 0.2, landing]} />
+        <meshStandardMaterial color="#8d8a84" roughness={0.95} />
+      </mesh>
+      {/* the slope, with anti-skid ribs */}
+      <group position={[0, -drop / 2, -L / 2 + Ls / 2]} rotation={[-theta, 0, 0]}>
+        <mesh position={[0, -0.12, 0]} receiveShadow castShadow>
+          <boxGeometry args={[W, 0.24, len]} />
+          <meshStandardMaterial color="#8a8780" roughness={0.95} />
+        </mesh>
+        {Array.from({ length: ribs }).map((_, i) => (
+          <mesh key={i} position={[0, 0.01, -len / 2 + (i + 0.5) * (len / ribs)]}>
+            <boxGeometry args={[W * 0.94, 0.02, 0.06]} />
+            <meshStandardMaterial color="#6f6c66" roughness={1} />
+          </mesh>
+        ))}
+        {/* yellow edge lines */}
+        {[-1, 1].map(side => (
+          <mesh key={side} position={[side * (W / 2 - 0.12), 0.012, 0]}>
+            <boxGeometry args={[0.1, 0.02, len]} />
+            <meshStandardMaterial color="#e0b429" roughness={0.7} />
+          </mesh>
+        ))}
+      </group>
+      {/* the drain at the bottom */}
+      <mesh position={[0, -drop + 0.01, -L / 2 + 0.2]}>
+        <boxGeometry args={[W, 0.03, 0.3]} />
+        <meshStandardMaterial color="#2a2a2a" metalness={0.6} roughness={0.5} />
+      </mesh>
+      {/* retaining walls, 0.9 m above the ground at the top as a parapet with a coping */}
+      {[-1, 1].map(side => (
+        <group key={side} position={[side * (W / 2 + wallT / 2), 0, 0]}>
+          <mesh position={[0, (0.9 - drop) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wallT, drop + 0.9, L]} />
+            <meshStandardMaterial color="#c9c3b8" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.93, 0]} castShadow>
+            <boxGeometry args={[wallT + 0.06, 0.06, L]} />
+            <meshStandardMaterial color="#9c968c" roughness={0.8} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** A hydraulic car lift by the gate: a chequer-plate platform flush with the drive, hazard edges, guide posts. */
+function CarLift({ room }) {
+  const r = roomRect(room);
+  return (
+    <group position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
+      <mesh position={[0, -0.04, 0]} receiveShadow castShadow>
+        <boxGeometry args={[r.w - 0.3, 0.08, r.d - 0.3]} />
+        <meshStandardMaterial color="#8e9399" metalness={0.75} roughness={0.35} />
+      </mesh>
+      {[[0, -(r.d - 0.3) / 2, r.w - 0.3, 0.12], [0, (r.d - 0.3) / 2, r.w - 0.3, 0.12], [-(r.w - 0.3) / 2, 0, 0.12, r.d - 0.3], [(r.w - 0.3) / 2, 0, 0.12, r.d - 0.3]].map(([x, z, w, d], i) => (
+        <mesh key={i} position={[x, 0.005, z]}>
+          <boxGeometry args={[w, 0.02, d]} />
+          <meshStandardMaterial color={i % 2 ? '#e0b429' : '#d9a91f'} roughness={0.6} />
+        </mesh>
+      ))}
+      {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b], i) => (
+        <mesh key={i} position={[a * (r.w / 2 - 0.1), 0.45, b * (r.d / 2 - 0.1)]} castShadow>
+          <boxGeometry args={[0.12, 0.9, 0.12]} />
+          <meshStandardMaterial color="#e0b429" roughness={0.5} metalness={0.3} />
+        </mesh>
+      ))}
+    </group>
   );
 }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import ImportPlanModal from './ImportPlanModal';
 import ApartmentOptions, { DEFAULT_BUILDING, buildingRequest } from './ApartmentOptions';
+import BasementOptions, { DEFAULT_BASEMENT } from './BasementOptions';
 import { isImperial } from '../utils/units';
 import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, PenTool, Magnet, Box, Sun, AlertTriangle, Calculator, MessageSquare, Image as ImageIcon, FileText, Check, Plus, Upload, Type, FileImage, Building2 } from 'lucide-react';
 
@@ -16,6 +17,7 @@ export default function NewProject() {
   const [plot, setPlot] = useState({ width: '', depth: '', facing: 'N', vastu: false });
   const [building, setBuilding] = useState(DEFAULT_BUILDING);
   const [outdoor, setOutdoor] = useState({ patio: false, balcony: false, terrace: false });
+  const [basement, setBasement] = useState(DEFAULT_BASEMENT);
   const imperial = isImperial();
   const toMetres = (v) => (imperial ? Number(v) * 0.3048 : Number(v));
   const plotGiven = Number(plot.width) > 0 && Number(plot.depth) > 0;
@@ -206,6 +208,9 @@ export default function NewProject() {
                     <OutdoorOptions value={outdoor} onChange={setOutdoor} withFloors={false} floors={config.floors || 1} onFloors={(n) => setConfig({ ...config, floors: n })} />
                   </div>
                   <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
+                    <BasementOptions value={basement} onChange={setBasement} />
+                  </div>
+                  <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
                     <p className="text-sm font-medium text-zinc-300">Plot <span className="font-normal text-zinc-500">(optional)</span></p>
                     <p className="mt-0.5 text-xs text-zinc-500">The house is fitted inside the plot after setbacks, with the front door on the road side.
                       You can also write it in the prompt, e.g. "30x40 plot, east facing, vastu".</p>
@@ -280,6 +285,7 @@ export default function NewProject() {
                             // the Number of Floors slider, unless the prompt says otherwise (the generator draws up to 3)
                             prompt: promptWithFloors(config.prompt || 'Default modern house', Math.min(3, config.floors || 1)),
                             outdoor,
+                            ...(basement.on ? { basement: { cars: basement.cars, uses: basement.uses } } : {}),
                             ...(plotGiven ? { plot_width_m: toMetres(plot.width), plot_depth_m: toMetres(plot.depth), facing: plot.facing } : {}),
                             ...(plot.vastu ? { vastu: true } : {}),
                           }),
@@ -290,6 +296,7 @@ export default function NewProject() {
                         if (data.site || data.vastu || data.notes) {
                           site = { ...(data.site || {}), notes: data.notes || [], vastu_score: data.vastu?.score ?? null };
                         }
+                        if (data.basement) site = { ...(site || {}), basement: data.basement };
                       } catch (err) {
                         console.error('Failed to generate plan:', err);
                         setError(`Couldn't generate the plan (${err.message}). Please try again.`);

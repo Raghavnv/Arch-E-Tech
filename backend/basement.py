@@ -1,0 +1,360 @@
+"""
+A basement under a house: parking reached by a ramp (or a car lift where the plot is too short for
+one), a stair up into the house, and the rest as the rooms the owner wants (home theatre, gym,
+store) plus a pump and electrical room.
+
+Drawn with the road at the bottom, then turned back to the plan:
+
+        +-----------------+------+
+        | rooms   | bays  | aisle|      the ramp runs in a 3.5 m strip beside the house, from a level
+        |         |  car  |      |      landing inside the gate down to a garage door; the aisle
+        |---------|  car  |------|      carries on under the house so cars can turn into the bays
+        | stairs  | lobby |garage|
+        +-----------------+ door |
+              house       | ramp |
+                          |  v   |
+        ------------------+------+--- road
+
+The basement is floor -1 (floor 0 would read as "no floor" in much of the client). Its floor sits
+3.2 m below the ground floor (the 3D storey height); with a 0.45 m plinth that is 2.75 m below the
+road, which is what the ramp has to drop.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import random
+
+import multi_floor
+from apartments import U, _id, _rbox, _room, _wall, rotate
+
+FLOOR = 3.2                  # floor to floor, metres
+PLINTH = 0.45
+DROP = FLOOR - PLINTH        # road to basement floor
+STRIP = 3.5                  # ramp 3.0 m clear between 0.25 m retaining walls
+RAMP_W = 3.0
+LANDING = 1.0                # level stretch inside the gate before the ramp starts
+LIFT_L = 6.0                 # a car lift platform with its clearances
+BAY_W, BAY_D = 2.7, 5.0
+UNDER = 3.0                  # the aisle carries on this far under the house, so it is 6 m wide
+STAIR_LONG, STAIR_SHORT = 3.8, 1.6     # the stair hall round a straight flight
+LOBBY_W = 2.0                # the lobby down the parking side of the house
+TURN = {"S": 0, "W": 1, "N": 2, "E": 3}
+OPEN_AIR = {"balcony", "patio", "terrace", "deck"}
+USES = {
+    "theatre": ("lounge", "Home theatre"), "gym": ("lounge", "Gym"), "games": ("lounge", "Games room"),
+    "store": ("closet", "Store"), "office": ("study", "Home office"), "laundry": ("utility", "Laundry"),
+}
+GOOD_ABOVE = {"living", "dining", "lounge", "hallway", "foyer", "lobby", "family", "study"}
+BAD_ABOVE = {"bathroom", "kitchen", "master_bedroom", "bedroom", "closet"}
+RATE_M2 = 33000              # ₹ a m² for a basement: dig, retaining walls, tanking
+LIFT_COST = 1500000
+
+
+def strip_needed(cars):
+    """Metres of plot width the ramp or car lift takes beside the house."""
+    return STRIP if cars else 0.0
+
+
+def add(elements, site=None, cars=1, uses=("store",), rng=None):
+    """The plan with a basement added. Returns (elements, report, notes); raises ValueError when the
+    house has no ground floor to put one under."""
+    rng = rng or random.Random()
+    elements = [e for e in elements if (e.get("floor") or 1) != -1 and not e.get("basement")]   # redrawing
+    cars = max(0, min(4, int(cars or 0)))
+    uses = [u for u in (uses or []) if u in USES] or []
+    facing = (site or {}).get("facing") or "S"
+    k = TURN.get(facing, 0)
+    back = (4 - k) % 4
+    ground = [e for e in elements if (e.get("floor") or 1) == 1 and e.get("type") == "room"]
+    if not ground:
+        raise ValueError("Draw the ground floor first: the basement goes under it.")
+    frame = rotate(copy.deepcopy(ground), back)
+    hx0 = min(_rbox(e)[0] for e in frame); hy0 = min(_rbox(e)[1] for e in frame)
+    hx1 = max(_rbox(e)[2] for e in frame); hy1 = max(_rbox(e)[3] for e in frame)
+    hw, hd = (hx1 - hx0) / U, (hy1 - hy0) / U
+    front = ((site or {}).get("setbacks_m") or {}).get("front") or 3.0
+    y_road = hy1 + front * U
+    # the parking may run on under the back garden, up to the rear setback
+    plot = (site or {}).get("plot_m")
+    rear = ((site or {}).get("setbacks_m") or {}).get("rear") or 1.0
+    pb_max = min(hy0, y_road - (plot[1] - rear) * U) if plot else hy0
+    notes, checks = [], []
+
+    # which side the ramp goes: away from the front door, else either (so basements differ)
+    door = next((d for d in rotate(copy.deepcopy([e for e in elements if e.get("type") == "door" and (e.get("floor") or 1) == 1 and e.get("main")]), back)), None)
+    mid = (hx0 + hx1) / 2
+    right = (door["left"] < mid) if door and abs(door["left"] - mid) > hw * U * 0.15 else rng.random() < 0.5
+    m = (lambda x: x) if right else (lambda x: hx0 + hx1 - x)
+
+    # ---- how the cars get down
+    access, slope, y_b, bays = None, None, None, 0
+    pz0 = hx1 - (UNDER + BAY_D) * U
+    spare = plot[0] - hw if plot else None             # the plot's width the house leaves free
+    if cars and spare is not None and spare < STRIP + 0.2:
+        notes.append(f"The house leaves {spare:.1f} m of the plot's {plot[0]:.1f} m width; a ramp or car lift needs a "
+                     f"{STRIP:.1f} m strip beside it, so the basement has no parking. A narrower house would make room.")
+        cars = 0
+    if cars:
+        if hw < UNDER + BAY_D + 0.5:
+            notes.append(f"The house is {hw:.1f} m across: too narrow to turn a car into a bay under it "
+                         f"({UNDER + BAY_D + 0.5:.1f} m is needed), so the basement has no parking.")
+        else:
+            fits = lambda yb: min(cars, int(max(0, min(yb, hy1) - pb_max) / U // BAY_W))
+            for s in (8, 7, 6):                   # the gentlest ramp that parks every car
+                yb = y_road - (LANDING + DROP * s) * U
+                if fits(yb) >= cars or (s == 6 and fits(yb) >= 1):
+                    access, slope, y_b = "ramp", s, yb
+                    break
+            lift_yb = y_road - (LANDING + LIFT_L) * U
+            if fits(lift_yb) > (fits(y_b) if access else 0):
+                if access:
+                    notes.append(f"A 1:{slope} ramp would leave room for only {fits(y_b)} car{'s' if fits(y_b) != 1 else ''}, "
+                                 f"so cars go down on a car lift instead.")
+                else:
+                    notes.append(f"A ramp needs {DROP * 6 + LANDING:.0f}–{DROP * 8 + LANDING:.0f} m of plot from the gate, more than "
+                                 f"this plot has, so cars go down on a car lift instead.")
+                access, slope, y_b = "lift", None, lift_yb
+            if not access:
+                notes.append("The plot is too short for a ramp or a car lift beside the house, so the basement has no parking.")
+    if access:
+        bays = min(cars, int((min(y_b, hy1) - pb_max) / U // BAY_W))
+    pb = max(pb_max, min(hy0, min(y_b, hy1) - bays * BAY_W * U)) if access else hy0
+    if access and pb < hy0 - 1:
+        notes.append(f"The parking runs {(hy0 - pb) / U:.1f} m on under the back garden, so the ramp has room.")
+    if access and bays < cars:
+        notes.append(f"Room for {bays} of the {cars} cars below.")
+    sx1 = hx1 + STRIP * U
+
+    # ---- the regions (local frame: the strip on the right): parking and driveway, a lobby down the
+    # parking side of the house with the stair in it, and rooms in the rest
+    out_b, out_g = [], []                                         # basement, ground-floor additions
+    LW = LOBBY_W * U
+    park_top = max(hy0, min(y_b, hy1)) if access else hy0         # the parking reaches the house at least
+    pit = y_road - LANDING * U
+    regs = []                                                     # [tag, kind, name, x0, y0, x1, y1]
+    if access:
+        px0 = hx0 if pz0 - hx0 < 2.2 * U else pz0                 # too thin for rooms: all parking
+        regs.append(["parking", "parking", "Parking", px0, pb, hx1, park_top])
+        regs.append(["drive", "parking", "Driveway", hx1, pb, sx1, y_b])
+        if access == "lift":
+            regs.append(["pit", "lift", "Car lift", hx1, y_b, sx1, pit])
+        if px0 > hx0 and park_top - hy0 >= 1.2 * U:
+            regs.append(["r1", None, None, hx0, hy0, px0, park_top])          # rooms off the parking
+    lobby = None
+    if hy1 - park_top >= 1.0 * U:
+        if (hx1 - LW - hx0) >= 2.2 * U:
+            lobby = ["lobby", "lobby", "Lobby", hx1 - LW, park_top, hx1, hy1]
+            regs.append(["r2", None, None, hx0, park_top, hx1 - LW, hy1])     # rooms off the lobby
+        else:
+            lobby = ["lobby", "lobby", "Lobby", hx0, park_top, hx1, hy1]
+        regs.append(lobby)
+
+    def R(kind, name, x0, y0, x1, y1, **kw):
+        a, b = sorted((m(x0), m(x1)))
+        return _room(kind, name, a, y0, b, y1, **kw)
+
+    def W(x0, y0, x1, y1, t=8):
+        return _wall(m(x0), y0, m(x1), y1, t)
+
+    def door_h(x0, y, w, **kw):                                   # in a wall along x
+        a, b = sorted((m(x0), m(x0 + w)))
+        return {"id": _id("door"), "type": "door", "left": a, "top": y, "width": b - a, "height": 5, "angle": 0,
+                "swing": kw.pop("swing", 1), "hinge": 1 if right else -1, **kw}
+
+    def door_v(x, y0, w, **kw):                                   # in a wall along y
+        return {"id": _id("door"), "type": "door", "left": m(x), "top": y0, "width": w, "height": 5, "angle": 90,
+                "swing": (1 if right else -1) * kw.pop("swing", 1), "hinge": 1, **kw}
+
+    # ---- the stair: in the lobby, or a hall cut from a rooms region; where it comes up in a hall or
+    # living room upstairs, not a bedroom or bath
+    def above(cx, cy):
+        for e in frame:
+            x0, y0, x1, y1 = _rbox(e)
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                return e
+        return None
+    cands = []
+    for reg in regs:
+        tag, _, _, x0, y0, x1, y1 = reg
+        if tag not in ("lobby", "r1", "r2"):
+            continue
+        w, d = (x1 - x0) / U, (y1 - y0) / U
+        for along in (True, False):
+            sw, sd = (STAIR_LONG, STAIR_SHORT) if along else (STAIR_SHORT, STAIR_LONG)
+            if w < sw or d < sd:
+                continue
+            for yy in [y0 + i * 0.5 * U for i in range(int((d - sd) / 0.5) + 1)]:
+                cx, cy = (x0 + x1) / 2, yy + sd * U / 2
+                over = above(m(cx), cy)
+                kind = over.get("kind") if over else None
+                score = (3 if kind in GOOD_ABOVE else -4 if kind in BAD_ABOVE else 0) + rng.random() * 0.8
+                score += 1.5 if tag == "lobby" else 0                              # rooms stay whole
+                score -= 0.3 * min(abs(yy - y0), abs(y1 - yy - sd * U)) / U
+                cands.append((score, reg, yy, yy + sd * U, along, over))
+    if not cands:
+        raise ValueError("The house is too small for a basement stair (a 1.6 × 3.8 m hall).")
+    _, s_reg, s_y0, s_y1, s_along, s_over = max(cands, key=lambda c: c[0])
+    s_x0, s_x1 = s_reg[3], s_reg[5]
+    if s_along:
+        fx = (s_x0 + s_x1) / 2 - multi_floor.STAIR_L / 2
+        fl = {"left": fx, "top": (s_y0 + s_y1) / 2, "angle": 0} if right else {"left": m(fx), "top": (s_y0 + s_y1) / 2, "angle": 180}
+    else:
+        fl = {"left": m((s_x0 + s_x1) / 2), "top": (s_y0 + s_y1) / 2 - multi_floor.STAIR_L / 2, "angle": 90}
+    stair = {"id": _id("stairs"), "type": "stairs", "width": multi_floor.STAIR_L, "height": multi_floor.STAIR_W, **fl}
+    out_b.append(stair)
+    out_g.append({**stair, "id": _id("stairs"), "arrival": True})
+    halls = []                                                    # [x0, y0, x1, y1] stair halls cut from rooms
+    if s_reg[0] == "lobby":
+        s_reg[2] = "Stairs & lobby"
+        s_reg[1] = "staircase"
+    else:
+        halls.append([s_x0, s_y0, s_x1, s_y1])
+
+    # ---- the rooms: each rooms region cut across its depth, round the stair hall
+    spans = []                                                    # (region tag, x0, x1, y0, y1)
+    for tag, _, _, x0, y0, x1, y1 in [r for r in regs if r[0] in ("r1", "r2")]:
+        cuts = [(y0, y1)]
+        if s_reg[0] == tag:
+            cuts = [(y0, s_y0), (s_y1, y1)]
+        spans += [[tag, x0, x1, a, b] for a, b in cuts if (b - a) / U >= 1.2]
+    wanted = [("utility", "Pump & electrical")] + [USES[u] for u in uses]
+    while len(spans) < len(wanted):
+        big = max(spans, key=lambda p: (p[4] - p[3]) * (p[2] - p[1]), default=None)
+        if not big or (big[4] - big[3]) / U < 4.8:
+            break
+        cut = big[3] + round((big[4] - big[3]) / U * (0.35 if len(spans) + 1 < len(wanted) else 0.5) * 2) / 2 * U
+        spans.remove(big)
+        spans += [[big[0], big[1], big[2], big[3], cut], [big[0], big[1], big[2], cut, big[4]]]
+    spans.sort(key=lambda p: (p[4] - p[3]) * (p[2] - p[1]))
+    names = list(wanted)
+    while len(names) > len(spans) and len(names) > 1:
+        a, b = names.pop(), names.pop()
+        names.append((b[0], f"{b[1]} & {a[1].lower()}"))
+    names += [("lounge", "Spare room")] * (len(spans) - len(names))
+    made = []
+    for (tag, x0, x1, a, b), (kind, name) in zip(spans, names):
+        regs.append(["room", kind, name, x0, a, x1, b])
+        made.append(name)
+        # its door: onto the parking (rooms off the parking) or the lobby
+        if lobby or access:
+            out_b.append(door_v(x1, (a + b) / 2 - 0.45 * U, 0.9 * U, swing=-1))
+    for x0, y0, x1, y1 in halls:
+        regs.append(["hall", "staircase", "Stairs", x0, y0, x1, y1])
+        out_b.append(door_v(x1, (y0 + y1) / 2 - 0.5 * U, 1.0 * U, swing=-1))
+    if not access and not lobby and len(spans) > 1:                # rooms chained, no hall: doors between
+        for p, q in zip(sorted(spans, key=lambda s_: s_[3]), sorted(spans, key=lambda s_: s_[3])[1:]):
+            if abs(p[4] - q[3]) < 1:
+                out_b.append(door_h((p[1] + p[2]) / 2 - 0.45 * U, p[4], 0.9 * U))
+    left_out = [n for _, n in wanted[1:] if not any(n.lower() in x.lower() for x in made)]
+    if left_out:
+        notes.append(f"No room under the house for the {', '.join(x.lower() for x in left_out)}.")
+
+    # ---- every region a room on the plan; walls wherever two regions (or a region and the earth) meet,
+    # except where the parking opens to the driveway and the lobby
+    rooms = [r for r in regs if r[0] not in ("r1", "r2")]
+    for tag, kind, name, x0, y0, x1, y1 in rooms:
+        out_b.append(R(kind, name, x0, y0, x1, y1))
+    OPEN = {frozenset(("parking", "drive")), frozenset(("parking", "lobby"))}
+    xs = sorted({r[3] for r in rooms} | {r[5] for r in rooms})
+    ys = sorted({r[4] for r in rooms} | {r[6] for r in rooms})
+
+    def at(cx, cy):
+        for i, r in enumerate(rooms):
+            if r[3] <= cx <= r[5] and r[4] <= cy <= r[6]:
+                return i
+        return -1
+
+    def need(a, b):
+        if a == b or (a < 0 and b < 0):
+            return 0
+        if a >= 0 and b >= 0 and frozenset((rooms[a][0], rooms[b][0])) in OPEN:
+            return 0
+        return 10 if a < 0 or b < 0 else 8
+
+    def merged(edges):                                             # (fixed, lo, hi, t) runs joined up
+        out = []
+        for e in sorted(edges):
+            if out and out[-1][0] == e[0] and out[-1][3] == e[3] and abs(out[-1][2] - e[1]) < 0.5:
+                out[-1][2] = e[2]
+            else:
+                out.append(list(e))
+        return out
+    vert, horiz = [], []
+    for i, x in enumerate(xs):
+        for j in range(len(ys) - 1):
+            cy = (ys[j] + ys[j + 1]) / 2
+            t = need(at(x - 1, cy), at(x + 1, cy))
+            if t:
+                vert.append((x, ys[j], ys[j + 1], t))
+    for j, y in enumerate(ys):
+        for i in range(len(xs) - 1):
+            cx = (xs[i] + xs[i + 1]) / 2
+            t = need(at(cx, y - 1), at(cx, y + 1))
+            if t:
+                horiz.append((y, xs[i], xs[i + 1], t))
+    for x, a, b, t in merged(vert):
+        out_b.append(W(x, a, x, b, t))
+    for y, a, b, t in merged(horiz):
+        out_b.append(W(a, y, b, y, t))
+
+    # ---- cars, the garage door and the ramp or lift
+    if access:
+        for i in range(bays):
+            by0 = pb + i * BAY_W * U
+            cw, cd = round(BAY_W * U * 0.7), round(BAY_D * U * 0.88)
+            # turned a quarter, a piece of furniture spans its height across x centred on `left`, and its
+            # width down from `top`
+            out_b.append({"id": _id("furniture_car"), "type": "furniture_car", "left": m(pz0 + BAY_D * U / 2),
+                          "top": by0 + (BAY_W * U - cw) / 2, "width": cw, "height": cd, "angle": 90})
+        gx0 = hx1 + (STRIP - 2.7) / 2 * U
+        out_b.append(door_h(gx0, y_b, 2.7 * U, garage=True, swing=-1))     # the track runs back over the drive
+        if access == "ramp":
+            out_g.append(R("ramp", f"Ramp down (1:{slope})", hx1, y_b, sx1, y_road, slope=[0, -1], drop_m=FLOOR,
+                           landing_m=LANDING))
+        else:
+            out_g.append(R("carlift", "Car lift to the basement", hx1, y_b, sx1, pit))
+
+    # ---- back to the plan
+    for e in out_b:
+        e["floor"] = -1
+    for e in out_g:
+        e["floor"] = 1
+        e["basement"] = True                  # so redrawing or removing the basement takes these too
+    new = out_b + out_g
+    rotate(new, k)
+    for e in new:
+        if e.get("slope"):
+            x, y = e["slope"]
+            for _ in range(k):
+                x, y = -y, x
+            e["slope"] = [x, y]
+        for key in ("left", "top", "width", "height"):
+            e[key] = round(e[key], 1)
+
+    # ---- the numbers and the checks
+    area = sum(e["width"] * e["height"] for e in out_b if e["type"] == "room") / U / U
+    if access == "ramp":
+        checks.append({"name": "Ramp", "status": "pass" if slope >= 8 else "warn",
+                       "detail": f"1:{slope}, {DROP * slope:.1f} m long after a {LANDING:.0f} m level landing inside the gate"
+                                 + ("." if slope >= 8 else "; steeper than the 1:8 most bye-laws ask for car ramps. Fine for a private house in many cities, with a gentler first and last metre.")})
+    elif access == "lift":
+        checks.append({"name": "Car lift", "status": "pass", "detail": f"A {RAMP_W:.0f} × {LIFT_L - 0.5:.1f} m hydraulic car lift by the gate; the pit is part of the basement."})
+    if access:
+        checks.append({"name": "Parking", "status": "pass" if bays >= cars else "warn",
+                       "detail": f"{bays} bay{'s' if bays != 1 else ''} of {BAY_W} × {BAY_D:.0f} m off a 6 m aisle."})
+    checks.append({"name": "Headroom", "status": "pass", "detail": f"{FLOOR:.1f} m floor to floor: about 2.6 m under the beams (2.4 m is the minimum)."})
+    checks.append({"name": "Ventilation", "status": "warn",
+                   "detail": "Fans and ducts are needed (about 12 air changes an hour for parking), or light wells along a side margin. No bedrooms or kitchens below ground."})
+    checks.append({"name": "Water", "status": "warn",
+                   "detail": "Tank the walls and floor (membrane outside, crystalline inside), a sump and pump in the pump room, and a drain across the bottom of the ramp."})
+    checks.append({"name": "The city's rules", "status": "warn",
+                   "detail": "Most cities leave a basement used for parking and services out of the floor area ratio, and some don't allow a ramp in the front setback. Check before you build."})
+    over = s_over.get("name") if s_over else None
+    if over:
+        notes.append(f"The basement stair comes up in the {over.lower()}.")
+    cost = area * RATE_M2 + (LIFT_COST if access == "lift" else 0)
+    report = {"access": access, "slope": slope, "bays": bays, "cars": cars, "area_m2": round(area, 1),
+              "depth_m": DROP, "rooms": made, "stair_under": over, "checks": checks, "cost_inr": round(cost, -4),
+              "ramp_m": round(DROP * slope, 1) if slope else None}
+    return elements + new, report, notes

@@ -89,7 +89,7 @@ export default function LandscapePanel({ elements, site, onSave, onClose }) {
   const saved = site?.landscape || {};
   const [o, setO] = useState(() => ({
     ...DEFAULTS, city: CLIMATES[site?.city] ? site.city : DEFAULTS.city, vastu: !!site?.vastu,
-    ...(site?.building ? { cars: 0, bikes: 0 } : {}),     // a block of flats parks in its stilt
+    ...(site?.building || site?.basement?.access ? { cars: 0, bikes: site?.building ? 0 : 2 } : {}),     // flats park in the stilt, a basement house below
     ...saved, needs: { ...DEFAULTS.needs, ...(saved.needs || {}) }, seed: saved.seed || Math.floor(Math.random() * 1e6),
   }));
   const [tab, setTab] = useState('plants');
