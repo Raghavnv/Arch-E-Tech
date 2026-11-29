@@ -188,3 +188,21 @@ test('the garden maps back onto the house plan for 3D', async () => {
     assert.ok(Math.abs(Math.min(x, x2) - ex) < 0.01 && Math.abs(Math.min(y, y2) - ey) < 0.01, `${e.name} moved`);
   });
 });
+
+// ---- furniture where it can really be ----------------------------------------------------------
+import { furnitureProblems, fixFurniture } from '../src/utils/furnitureCheck.js';
+
+test('a TV hung on an open-plan edge is moved onto a real wall', () => {
+  // two rooms side by side with no wall between them at x = 200; walls round the outside
+  const wall = (x0, y0, x1, y1) => ({ id: `w${x0}${y0}${x1}${y1}`, type: 'wall', left: x0, top: y0, width: Math.hypot(x1 - x0, y1 - y0), height: 8, angle: y0 === y1 ? 0 : 90 });
+  const els = [
+    { id: 'a', type: 'room', kind: 'living', left: 100, top: 150, width: 100, height: 100 },
+    { id: 'b', type: 'room', kind: 'dining', left: 200, top: 150, width: 100, height: 100 },
+    wall(100, 100, 300, 100), wall(100, 200, 300, 200), wall(100, 100, 100, 200), wall(300, 100, 300, 200),
+    { id: 'tv', type: 'furniture_tv', left: 196, top: 137, width: 25, height: 2, angle: 270 },   // on the open edge
+  ];
+  assert.equal(furnitureProblems(els)[0]?.problem, 'hung where there is no wall');
+  const { elements, moved } = fixFurniture(els);
+  assert.equal(moved, 1);
+  assert.deepEqual(furnitureProblems(elements), []);
+});

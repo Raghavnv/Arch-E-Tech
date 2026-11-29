@@ -21,6 +21,7 @@ import PhotoMatch from './PhotoMatch';
 import LandscapePanel from './LandscapePanel';
 import BuildingPanel from './BuildingPanel';
 import BasementPanel from './BasementPanel';
+import { fixFurniture } from '../utils/furnitureCheck';
 import { design } from '../utils/landscape';
 import MaterialScan from './MaterialScan';
 import ShoppingList from './ShoppingList';
@@ -47,6 +48,8 @@ const cleanElements = (list) => (Array.isArray(list) ? list : [])
   .filter(el => el && typeof el === 'object' && typeof el.type === 'string')
   // zero-length walls, doors and windows are invisible leftovers of a click without a drag
   .filter(el => !['wall', 'door', 'window'].includes(el.type) || Number(el.width) > 1);
+// ...and a TV or picture hung where there is no wall (an open-plan edge, a window) goes onto a real one
+const tidyElements = (list) => fixFurniture(cleanElements(list)).elements;
 
 // what makes two versions of a plan different for undo: geometry, materials and room labels
 const planSignature = (list) => JSON.stringify((list || []).map(el => [
@@ -267,7 +270,7 @@ export default function Studio() {
           pushElements(cachedElements);
         } else if (Array.isArray(data.elements_data)) {
           fromServerRef.current = true;
-          setCanvasElements(cleanElements(data.elements_data));
+          setCanvasElements(tidyElements(data.elements_data));
           localStorage.setItem(projectKey, JSON.stringify(cleanElements(data.elements_data)));
         }
         loadedRef.current = true;

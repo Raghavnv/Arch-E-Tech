@@ -1,3 +1,4 @@
+import { behind } from './furnitureCheck';
 import { catalogItem } from './furnitureCatalog';
 
 /*
@@ -161,7 +162,7 @@ function piece(type, cx, cy, back, floor, extra = {}) {
   return { id: `decor_${Math.random().toString(36).slice(2, 9)}`, type, floor, left: Math.round(cx - (w / 2) * Math.cos(r)), top: Math.round(cy - (w / 2) * Math.sin(r)), width: w, height: d, angle: a, decor: true, ...extra };
 }
 
-function decorate(room, style, furniture, doors, windows) {
+function decorate(room, style, furniture, doors, windows, walls = []) {
   if (!['living', 'lounge', 'dining', 'master_bedroom', 'bedroom', 'study'].includes(room.kind)) return [];
   const b = box(room), inset = 6, f = room.floor || 1;
   const taken = [...furniture.map(rectOf), ...doorZones(room, doors)];
@@ -192,12 +193,20 @@ function decorate(room, style, furniture, doors, windows) {
     const mx = ax + (ux * o.width) / 2, my = ay + (uy * o.width) / 2;
     return side === 'N' || side === 'S' ? Math.abs(my - line) < 8 && mx > b.x0 && mx < b.x1 : Math.abs(mx - line) < 8 && my > b.y0 && my < b.y1;
   });
-  const wall = sides.find(([side, line]) => !openingOn(side, line));
-  if (wall) {
-    const [side, line] = wall;
-    const cx = side === 'N' || side === 'S' ? (b.x0 + b.x1) / 2 : side === 'W' ? line + 4 : line - 4;
-    const cy = side === 'N' ? line + 4 : side === 'S' ? line - 4 : (b.y0 + b.y1) / 2;
-    out.push(piece('furniture_wall_art', cx, cy, side, f, { color: style.decor.art }));
+  // a real stretch of wall: not an open-plan edge, and clear of windows and doors; the middle of the
+  // longest wall first, then along it
+  void openingOn;
+  for (const [side, line, len] of sides) {
+    const along = side === 'N' || side === 'S';
+    const mid = along ? (b.x0 + b.x1) / 2 : (b.y0 + b.y1) / 2;
+    const offs = [0];
+    for (let o = 10; o < len / 2 - 10; o += 10) offs.push(-o, o);
+    const hit_ = offs.map(o => {
+      const cx = along ? mid + o : side === 'W' ? line + 4 : line - 4;
+      const cy = along ? (side === 'N' ? line + 4 : line - 4) : mid + o;
+      return piece('furniture_wall_art', cx, cy, side, f, { color: style.decor.art });
+    }).find(e => behind(e, walls, [...doors, ...windows]) === 'wall' && free(e));
+    if (hit_) { out.push(hit_); break; }
   }
   return out;
 }
@@ -272,7 +281,7 @@ export function applyDesignStyle(elements, style, parts = { walls: true, floors:
       const here = out.filter(e => (e.floor || 1) === f);
       const b = box(r);
       const inside = here.filter(e => e.type?.startsWith('furniture_')).filter(e => { const q = rectOf(e); const cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2; return cx > b.x0 && cx < b.x1 && cy > b.y0 && cy < b.y1; });
-      const pieces = decorate(r, style, inside, here.filter(e => e.type === 'door'), here.filter(e => e.type === 'window'));
+      const pieces = decorate(r, style, inside, here.filter(e => e.type === 'door'), here.filter(e => e.type === 'window'), here.filter(e => e.type === 'wall'));
       add.push(...pieces);
     }
     summary.decor = add.length;

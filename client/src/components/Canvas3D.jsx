@@ -228,6 +228,8 @@ function WallMaterial({ matProps }) {
 const DayContext = createContext(true);
 /** The front elevation's choices (roof colour, railings …) for the parts of the house that use them. */
 export const FacadeContext = createContext(null);
+// doors can be hidden (walking through, everything in view); their openings stay
+const DoorsContext = createContext(true);
 
 function WindowGlass({ w, h }) {
   const isDay = useContext(DayContext);
@@ -359,6 +361,7 @@ function FaceFinish({ wall, side, s0, s1, y0, y1, finish, onPaint }) {
 }
 
 function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
+  const doorsShown = useContext(DoorsContext);
   const { x0, z0, ux, uz, nx, nz, depth, length, angle, openings, id, material, isColor, sides } = wall;
   // +1 when the room is on the +n side of the wall at this point, -1 on the other side, 0 if neither
   const interiorSide = (px, pz) => {
@@ -410,7 +413,7 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
           <boxGeometry args={[opLen, WALL_HEIGHT - GARAGE_HEIGHT, depth]} />
           <WallMaterial matProps={matProps} />
         </mesh>,
-        <group key={`garage-door-${idx}`} position={[opCenterX, 0, opCenterZ]} rotation={[0, rotY, 0]}>
+        doorsShown && <group key={`garage-door-${idx}`} position={[opCenterX, 0, opCenterZ]} rotation={[0, rotY, 0]}>
           <GarageDoor w={opLen} h={GARAGE_HEIGHT} depth={depth} finish={op.raw.finish} />
         </group>,
       );
@@ -435,7 +438,7 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
       // B. Architectural Door Frame (Jambs + Header in dark oak/charcoal)
       const jambWidth = 0.06;
       const frameDepth = depth * 1.1;
-      segments.push(
+      if (doorsShown) segments.push(
         <group key={`door-frame-${idx}`} position={[opCenterX, 0, opCenterZ]} rotation={[0, rotY, 0]}>
           {/* Top jamb */}
           <mesh position={[0, DOOR_HEIGHT, 0]} castShadow>
@@ -573,6 +576,8 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
 // =================================================================
 
 function StandaloneOpening({ el }) {
+  const doorsShown = useContext(DoorsContext);
+  if (el.type === 'door' && !doorsShown) return null;
   const length = (el?.width || 60) * SCALE;
   const depth = (el?.height || 8) * SCALE;
   const rotY = -((el?.angle || 0) * Math.PI) / 180;
@@ -1489,6 +1494,13 @@ export default function Canvas3D({
   useEffect(() => { try { localStorage.setItem('studio_3d_labels', showLabels ? '1' : '0'); } catch { /* private mode */ } }, [showLabels]);
   const pose = useRef({ x: 0, z: 0, yaw: 0 });
   const [showGarden, setShowGarden] = useState(true);
+  const [doorsOn, setDoorsOn] = useState(true);
+  // H hides and shows the doors (handy while walking, when the pointer is locked)
+  useEffect(() => {
+    const key = (e) => { if (e.code === 'KeyH' && !/input|textarea|select/i.test(e.target?.tagName || '')) setDoorsOn(v => !v); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   // the ground is open where a ramp goes down to the basement
   const rampHoles = useMemo(() => elements.filter(e => e && e.type === 'room' && e.kind === 'ramp' && (e.floor || 1) === 1).map(roomRect), [elements]);
   const gardenOn = !!garden && !garden.error && showGarden;
@@ -1520,7 +1532,7 @@ export default function Canvas3D({
           // the orbit camera stands back in proportion to the house, so small and large plans both fill the view
           position: walkthroughMode ? [bounds.centerX, PLAYER_HEIGHT, bounds.maxZ + 4]
             : [bounds.centerX, Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height, bounds.centerZ + Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height],
-          fov: walkthroughMode ? 75 : 45
+          fov: walkthroughMode ? 80 : 45
         }}
         shadows
       >
@@ -1570,6 +1582,7 @@ export default function Canvas3D({
         ))}
 
         <FacadeContext.Provider value={facade}>
+        <DoorsContext.Provider value={doorsOn}>
         {/* every storey at its height; lights inside, the roof on the top one */}
         {levels.map(({ level, elements: els }, i) => (
           <Storey
@@ -1582,6 +1595,7 @@ export default function Canvas3D({
             isDay={isDay}
           />
         ))}
+        </DoorsContext.Provider>
         </FacadeContext.Provider>
 
         {/* room names floating over each room, when looking at the model */}
@@ -1616,6 +1630,10 @@ export default function Canvas3D({
           {showLabels ? 'Room names on' : 'Room names off'}
         </button>
       )}
+      <button onClick={() => setDoorsOn(v => !v)} title="Hide the doors to see through every doorway (H)"
+        className={`absolute z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${walkthroughMode ? 'top-4 right-4' : 'bottom-28 left-4'} ${doorsOn ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>
+        {doorsOn ? 'Doors on' : 'Doors off'} <span className="text-zinc-500">· H</span>
+      </button>
       {!walkthroughMode && garden && !garden.error && (
         <button onClick={() => setShowGarden(v => !v)}
           className={`absolute bottom-20 left-36 z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${showGarden ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>
@@ -1655,7 +1673,7 @@ export default function Canvas3D({
                   <span>WALKTHROUGH ACTIVE</span>
                 </div>
                 <span className="text-zinc-600">|</span>
-                <span className="text-zinc-300">Mouse look • <b className="text-white">W A S D</b> walk • <b className="text-white">SHIFT</b> sprint • <b className="text-white">ESC</b> unlock</span>
+                <span className="text-zinc-300">Mouse look • <b className="text-white">W A S D</b> walk • <b className="text-white">SHIFT</b> sprint • <b className="text-white">H</b> doors • <b className="text-white">ESC</b> unlock</span>
               </div>
             )}
           </div>

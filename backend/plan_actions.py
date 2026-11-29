@@ -88,6 +88,7 @@ FURNITURE = {
     "furniture_plant": ("Plant in a pot", 0.5, 0.5), "furniture_floor_lamp": ("Floor lamp", 0.4, 0.4),
     "furniture_wall_art": ("Wall art", 1.0, 0.04), "furniture_mirror": ("Standing mirror", 0.6, 0.3),
 }
+WALL_MOUNTED = {"furniture_tv", "furniture_wall_art", "furniture_wall_cabinet", "furniture_chimney", "furniture_mirror_cabinet"}
 CENTRED = {"furniture_coffee_table", "furniture_table", "furniture_dining4", "furniture_dining8", "furniture_dining_round",
            "furniture_island", "furniture_rug", "furniture_outdoor_table", "furniture_pouf"}
 TALL = {"furniture_wardrobe2", "furniture_wardrobe3", "furniture_wardrobe_sliding", "furniture_bookshelf", "furniture_fridge",
@@ -831,12 +832,44 @@ class Plan:
                     score = min(abs(v - a0), abs(a1 - v))
                 cands.append((score + (40 if t in CENTRED else 0), e))
                 v += 5
+        if t in WALL_MOUNTED:
+            # a real wall behind it (not an open-plan edge), and no window or door in the way
+            cands = [(sc, e) for sc, e in cands if self.on_wall(e)]
+        cands = [(sc + self.facing_penalty(r, t, e), e) for sc, e in cands]
         cands.sort(key=lambda p: p[0])
         for _, e in cands:
             if ok(fbox(e)):
                 self.els.append(e)
                 return e
         raise ActionError(f"there's no free space in {self.name(r)} for a {name.lower()}")
+
+    def on_wall(self, e):
+        """Whether a wall-mounted piece has a solid stretch of wall behind it."""
+        x0, y0, x1, y1 = fbox(e)
+        a = (e.get("angle") or 0) % 360
+        bx, by = round(math.sin(math.radians(a))), -round(math.cos(math.radians(a)))
+        h = by != 0
+        line = (y0 if by < 0 else y1) if h else (x0 if bx < 0 else x1)
+        lo, hi = (x0, x1) if h else (y0, y1)
+        f = fl(e)
+
+        def segs(types):
+            for w in self.of(f, *types):
+                if (horiz(w) if h else vert(w)) and abs((w["top"] if h else w["left"]) - line) <= 10:
+                    yield extent(w, "h" if h else "v")
+        cover = sum(max(0, min(hi, b) - max(lo, a_)) for a_, b in segs(("wall",)))
+        if cover < (hi - lo) * 0.8:
+            return False
+        return not any(min(hi, b) - max(lo, a_) > 4 for a_, b in segs(("door", "window")))
+
+    def facing_penalty(self, r, t, e):
+        """A TV goes where the sofa can see it: on the wall opposite the sofa's back."""
+        if t not in ("furniture_tv", "furniture_tv_unit"):
+            return 0
+        sofa = next((s for s in self.furniture_in(r) if s["type"] in ("furniture_sofa", "furniture_sofa2", "furniture_sectional")), None)
+        if not sofa:
+            return 0
+        return 0 if ((e.get("angle") or 0) - (sofa.get("angle") or 0)) % 360 == 180 else 200
 
     def furnish(self, r, types=None):
         made = []

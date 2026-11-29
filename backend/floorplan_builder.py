@@ -50,14 +50,14 @@ ROOM_KINDS = [
 
 # kind: (label, min m2, default m2, max m2, min width m, row)
 KIND_SPEC = {
-    "living":         ("Living Room",    14, 24, 48, 3.5, "public"),
-    "dining":         ("Dining Room",     8, 12, 24, 2.8, "public"),
-    "kitchen":        ("Kitchen",         7, 10, 22, 2.8, "public"),
+    "living":         ("Living Room",    14, 30, 52, 3.5, "public"),
+    "dining":         ("Dining Room",     8, 14, 26, 2.8, "public"),
+    "kitchen":        ("Kitchen",         7, 12, 22, 2.8, "public"),
     "utility":        ("Utility",         3,  4,  8, 2.4, "public"),
-    "lounge":         ("Lounge",         10, 16, 40, 3.0, "public"),   # open family space, never walled off
-    "master_bedroom": ("Master Bedroom", 17, 21, 40, 3.6, "private"),   # walk-in closet carved from it later
-    "bedroom":        ("Bedroom",      12.5, 14.5, 24, 3.0, "private"),
-    "study":          ("Study",         9.5, 10, 16, 2.6, "private"),   # NBC 2016: habitable room >= 9.5 m2
+    "lounge":         ("Lounge",         10, 20, 40, 3.0, "public"),   # open family space, never walled off
+    "master_bedroom": ("Master Bedroom", 17, 24, 40, 3.6, "private"),   # walk-in closet carved from it later
+    "bedroom":        ("Bedroom",      12.5, 16, 24, 3.0, "private"),
+    "study":          ("Study",         9.5, 11, 16, 2.6, "private"),   # NBC 2016: habitable room >= 9.5 m2
     "bathroom":       ("Bathroom",      4.2, 6.5, 10, 2.4, "private"),
     "closet":         ("Walk-in Closet",  3,  5,  9, 1.5, "private"),   # never in a program: carved off a master
 }
@@ -367,7 +367,7 @@ class Placer:
         for side, lst in room.openings.items():
             for kind, lo, hi in lst:
                 if kind == "door":
-                    self.door_zones.append(self._strip(side, lo, hi, depth))
+                    self.door_zones.append(self._strip(side, lo, hi, max(depth, hi - lo + 2)))
                 elif kind == "window":
                     self.win_zones.append(self._strip(side, lo, hi, 8))
                 # kind == "open" (open-plan boundary) only influences wall ranking
