@@ -679,16 +679,28 @@ export default function Studio() {
         <div className="h-16 flex items-center justify-between px-6 border-b border-zinc-800 bg-black/50 backdrop-blur-sm">
           <Link to="/dashboard" className="flex min-w-0 items-center gap-2.5" title="Back to your projects">
             <Mark className="h-6 w-6 shrink-0" />
-            <span className="truncate text-sm font-semibold tracking-tight text-zinc-100">{projectName || 'Untitled plan'}</span>
+            <span className="truncate text-sm font-semibold tracking-tight text-zinc-100" title={projectName || 'Untitled plan'}>{projectName || 'Untitled plan'}</span>
           </Link>
-          <button onClick={() => setLeftOpen(false)} title="Hide this panel" className="ml-1 rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white">
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => flushSave('/dashboard')}
+              title="Save changes and return to Dashboard"
+              className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white transition-colors"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+            <button onClick={() => setLeftOpen(false)} title="Hide this panel" className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white">
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-2.5">
             <select 
               value={activeFloor}
               onChange={(e) => setActiveFloor(Number(e.target.value))}
-              className="w-[6.5rem] shrink-0 bg-zinc-900 border border-zinc-700 text-xs text-white rounded-md px-1.5 py-1 focus:outline-none"
+              className="flex-1 bg-zinc-900 border border-zinc-700 text-xs text-white rounded-md px-2 py-1.5 focus:outline-none"
             >
               {hasBasement && <option value={-1}>Basement</option>}
               {[...Array(totalFloors)].map((_, i) => (
@@ -696,15 +708,6 @@ export default function Studio() {
               ))}
             </select>
             <InfoTip id="floors" align="right" />
-            <button 
-              type="button"
-              onClick={() => flushSave('/dashboard')}
-              title="Save changes and return to Dashboard"
-              className="text-zinc-500 hover:text-white transition-colors"
-            >
-              <Home className="w-4 h-4" />
-            </button>
-          </div>
         </div>
 
         <div className="flex border-b border-zinc-800">
