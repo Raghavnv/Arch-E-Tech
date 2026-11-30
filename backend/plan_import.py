@@ -28,6 +28,13 @@ MAX_BYTES = 15 * 1024 * 1024
 TYPES = {"image/png", "image/jpeg", "image/webp", "application/pdf"}
 
 
+# ngrok's free tunnels put a warning page in front of anything that looks like a browser; this header
+# asks for the service itself. Other hosts ignore it.
+_HEADERS = {"ngrok-skip-browser-warning": "true"}
+if READER_TOKEN:
+    _HEADERS["Authorization"] = f"Bearer {READER_TOKEN}"
+
+
 class _BadAddress(Exception):
     """PLAN_READER_URL points at a host that does not exist."""
 
@@ -82,7 +89,7 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
             while True:
                 try:
                     resp = requests.post(f"{READER_URL}/read", timeout=180,
-                                         headers={"Authorization": f"Bearer {READER_TOKEN}"} if READER_TOKEN else {},
+                                         headers=_HEADERS,
                                          files={"file": (file.filename or "plan", data, file.content_type)})
                     if resp.status_code not in (502, 503, 504) or time.monotonic() > deadline:
                         return resp
