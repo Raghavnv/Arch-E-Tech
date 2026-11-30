@@ -21,14 +21,20 @@ KIND_WORDS = [
     ("bathroom", r"\btoi|\btoilet|\bbath|\bw\.?c\b|\bpowder|\bwash\s*room|\bshower|\bensuite"),
     ("living", r"\bliv|\bdrawing|\blounge|\bfamily|\bhall\b|\bsitting"),
     ("dining", r"\bdin(?:ing)?\b"),
-    ("balcony", r"\bbalc|\bsit\s*out|\bterrace|\bverandah?|\bdeck|\bporch"),
+    ("closet", r"\bcloset|\bwardrobe|\bwalk\s*-?\s*in\b|\bdress"),
+    ("parking", r"\bgarage|\bparking|\bcar\s*(?:park|porch|port)"),
+    ("patio", r"\bpatio|\bcourt\s*yard"),
+    ("terrace", r"\bterrace"),
+    ("deck", r"\bdeck"),
+    ("balcony", r"\bbalc|\bsit\s*out|\bverandah?|\bporch"),
     ("study", r"\bstudy|\boffice|\blibrary|\bpooja|\bpuja|\bprayer"),
-    ("utility", r"\butility|\blaundry|\bstore|\bstorage|\bwash\b|\bdress"),
+    ("utility", r"\butility|\blaundry|\bstore|\bstorage|\bwash\b"),
     ("hallway", r"\bpassage|\bcorridor|\blobby|\bfoyer|\bentr|\bstair|\bup\b|\bdn\b"),
 ]
 NAMES = {"master_bedroom": "Master Bedroom", "bedroom": "Bedroom", "kitchen": "Kitchen", "bathroom": "Bathroom",
          "dining": "Dining Room", "living": "Living Room", "balcony": "Balcony", "study": "Study",
-         "utility": "Utility", "hallway": "Hallway"}
+         "utility": "Utility", "hallway": "Hallway", "closet": "Walk-in Closet", "patio": "Patio",
+         "terrace": "Terrace", "deck": "Deck", "parking": "Parking"}
 
 _FT_IN = r"(\d{1,3})\s*['’′]\s*-?\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:\"|”|″|''))?"
 _NUM = r"(\d{1,5}(?:[.,]\d{1,3})?)"

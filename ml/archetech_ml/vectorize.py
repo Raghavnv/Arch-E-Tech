@@ -36,10 +36,12 @@ ROOM_CLASSES = ("living", "bedroom", "kitchen", "bathroom", "balcony", "other_ro
 U = 20                  # app units per metre
 ORIGIN = 100            # app units: where the plan's top-left corner goes
 WALL_M = 0.23           # assumed wall thickness (a 9" brick wall) when nothing better is known
-TEXT_PRIORITY = ("living", "dining", "master_bedroom", "bedroom", "kitchen", "study", "bathroom", "balcony",
-                 "utility", "hallway")
+TEXT_PRIORITY = ("living", "dining", "master_bedroom", "bedroom", "kitchen", "study", "bathroom", "closet",
+                 "utility", "hallway", "balcony", "patio", "terrace", "deck", "parking")
+OUTDOOR_KINDS = {"balcony", "patio", "terrace", "deck"}
 NAMES = {"living": "Living Room", "kitchen": "Kitchen", "bathroom": "Bathroom", "balcony": "Balcony",
-         "dining": "Dining Room", "hallway": "Hallway", "utility": "Utility"}
+         "dining": "Dining Room", "hallway": "Hallway", "utility": "Utility", "closet": "Walk-in Closet",
+         "patio": "Patio", "terrace": "Terrace", "deck": "Deck", "parking": "Parking"}
 
 
 def _id(kind):
@@ -188,30 +190,51 @@ def _openings(mask, cls, walls, t):
 
 
 def _rooms(mask, wall_any, t=4.0):
-    """Regions of open floor between walls: [(class name, x, y, w, h, pixel area, component id)], labels."""
+    """Regions of open floor between walls.
+
+    Returns ([(class name, x, y, w, h, pixel area, component id)], labels, ids of the regions that lie
+    outside the building). An outside region is a balcony or a terrace if the drawing names it, and
+    otherwise paper the model misread, so the caller decides once the room names have been read."""
     roomish = np.isin(mask, [C[k] for k in ROOM_CLASSES]).astype(np.uint8)
     roomish[wall_any > 0] = 0
-    # floor only counts inside the building: paper around the drawing is sometimes read as "room",
-    # and an open side (a balcony, an archway) would otherwise let a room spill out to the page edge
-    pts = cv2.findNonZero(wall_any)
-    if pts is not None and len(pts) >= 3:
-        inside = np.zeros_like(roomish)
-        cv2.fillPoly(inside, [cv2.convexHull(pts)], 1)
-        r = max(3, int(round(t * 8)))           # ~2 m beyond the walls, for balconies and terraces
-        inside = cv2.dilate(inside, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
-        roomish &= inside
+    # Floor only counts inside the building: paper around the drawing is sometimes read as "room",
+    # and an open side (a balcony, an archway) would otherwise let a room spill out to the page edge.
+    # The building's outline is the hull of its own structure, and the structure is one connected
+    # thing once the openings are counted in: a wall is only broken where a door or window cuts it.
+    # Taking just the biggest piece leaves out the title block, the dimension lines and the border,
+    # whose stray "wall" strokes would otherwise stretch the hull across the whole page.
+    struct = np.isin(mask, [C["wall"], C["door"], C["window"]]).astype(np.uint8)
+    link = max(3, int(round(t * 3))) | 1       # bridge the breaks the model leaves along a wall
+    joined = cv2.dilate(struct, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (link, link)))
+    nb, blabels, bstats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+    hull = None
+    if nb > 1:
+        big = 1 + int(np.argmax(bstats[1:, cv2.CC_STAT_AREA]))
+        pts = cv2.findNonZero(((blabels == big) & (struct > 0)).astype(np.uint8))
+        if pts is not None and len(pts) >= 3:
+            hull = np.zeros_like(roomish)
+            cv2.fillPoly(hull, [cv2.convexHull(pts)], 1)
+            r = max(3, int(round(t * 8)))       # ~2 m beyond the walls, for balconies and terraces
+            inside = cv2.dilate(hull, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+            roomish &= inside
     n, labels, stats, _ = cv2.connectedComponentsWithStats(roomish, connectivity=4)
     H, W = mask.shape
-    out = []
+    out, outside = [], set()
     for i in range(1, n):
         x, y, w, h, area = stats[i]
         if area < 30:
             continue
-        vals = mask[labels == i]
+        sel = labels == i
+        # Paper outside the building, clipped by the dilation above, leaves room-shaped scraps over
+        # the title block and the dimension lines. A real room sits within the building's outline;
+        # only a balcony or a terrace reaches past it, and a railing is not drawn as a wall.
+        if hull is not None and float(hull[sel].mean()) < 0.5:
+            outside.add(i)
+        vals = mask[sel]
         counts = np.bincount(vals, minlength=len(CLASSES))
         kind = CLASSES[int(np.argmax([counts[C[k]] if k in ROOM_CLASSES else 0 for k in CLASSES]))]
         out.append((kind, int(x), int(y), int(w), int(h), int(area), i))
-    return out, labels
+    return out, labels, outside
 
 
 def _drop_stubs(walls, t, px_per_m, max_len_m=1.2):
@@ -298,8 +321,14 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
         return [], {"error": "no walls found"}
     info = {"wall_px": round(t, 2), "rotation_deg": round(angle, 2)}
 
-    rooms, room_labels = _rooms(mask, wall_any, t)
+    rooms, room_labels, outside = _rooms(mask, wall_any, t)
     texts_by_room = _text_in_rooms(texts, room_labels, m)
+    # Outside the building, keep only what the drawing names as an outdoor space. A real balcony is
+    # labelled "BALCONY" or "SIT OUT"; the scraps left over the title block and the dimension lines
+    # hold either nothing or words like "GROUND FLOOR PLAN", so they go.
+    if outside:
+        rooms = [r for r in rooms if r[6] not in outside
+                 or any(room_kind(tx["text"]) in OUTDOOR_KINDS for tx in texts_by_room.get(r[6], []))]
     if px_per_m:
         info["scale"] = "given"
     else:
@@ -310,6 +339,9 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
             px_per_m = t / wall_m
             info["scale"] = "wall thickness"
     info["px_per_m"] = round(px_per_m, 3)
+    # with the scale known, drop what is too small to be a room: slivers left where a wall meets a
+    # door swing, or a stray mark the model called floor. The smallest real room is a WC, about 1.2 m2.
+    rooms = [r for r in rooms if r[5] / px_per_m ** 2 >= 1.0 and min(r[3], r[4]) / px_per_m >= 0.6]
 
     h = _merge_collinear(_bands(wall_any, t, True), True, t)
     v = _merge_collinear(_bands(wall_any, t, False), False, t)
