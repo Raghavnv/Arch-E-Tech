@@ -325,3 +325,30 @@ class Basement(unittest.TestCase):
         els, rep, _ = basement.add(r["elements"], {"facing": "S", "plot_m": [18, 32], "setbacks_m": {"front": 3.2, "rear": 1.5}}, 2, ["store"])
         self.assertEqual(sum(e["type"] == "stairs" and e.get("floor") == -1 for e in els), 1)
         self.assertEqual(sum(e.get("kind") in ("ramp", "carlift") for e in els), 1)
+
+
+class PlanReaderAddress(unittest.TestCase):
+    """A plan reader that cannot be reached: tell the owner, or wait for it to wake, as fits."""
+
+    @staticmethod
+    def _error(url, timeout=5):
+        import requests
+        try:
+            requests.post(url, timeout=timeout)
+        except requests.RequestException as e:
+            return e
+        return None
+
+    def test_a_host_that_does_not_exist_is_reported_at_once(self):
+        # an expired tunnel or a mistyped PLAN_READER_URL never comes back: no point retrying for 90 s
+        import plan_import
+        e = self._error("https://no-such-host.invalid/read")
+        self.assertIsNotNone(e)
+        self.assertTrue(plan_import._dns_failure(e))
+
+    def test_a_service_that_is_down_is_waited_for(self):
+        # the host resolves but nothing answers yet: a sleeping Space looks like this while it wakes
+        import plan_import
+        e = self._error("http://127.0.0.1:9/read")
+        self.assertIsNotNone(e)
+        self.assertFalse(plan_import._dns_failure(e))

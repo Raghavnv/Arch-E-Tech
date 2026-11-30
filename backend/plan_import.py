@@ -12,6 +12,7 @@ Routes (all need a login):
 from __future__ import annotations
 
 import os
+import socket
 
 import requests
 from fastapi.concurrency import run_in_threadpool
@@ -25,6 +26,29 @@ READER_URL = (os.getenv("PLAN_READER_URL") or "").rstrip("/")
 READER_TOKEN = os.getenv("PLAN_READER_TOKEN", "")
 MAX_BYTES = 15 * 1024 * 1024
 TYPES = {"image/png", "image/jpeg", "image/webp", "application/pdf"}
+
+
+class _BadAddress(Exception):
+    """PLAN_READER_URL points at a host that does not exist."""
+
+    def __init__(self, url):
+        super().__init__(url)
+        self.url = url
+
+
+def _dns_failure(exc: Exception) -> bool:
+    """Whether a request failed because the host name could not be resolved."""
+    seen, e = set(), exc
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if isinstance(e, socket.gaierror):
+            return True
+        text = str(e).lower()
+        if "nodename nor servname" in text or "name or service not known" in text \
+                or "failed to resolve" in text or "temporary failure in name resolution" in text:
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 
 
 class AcceptImport(BaseModel):
@@ -62,12 +86,19 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
                                          files={"file": (file.filename or "plan", data, file.content_type)})
                     if resp.status_code not in (502, 503, 504) or time.monotonic() > deadline:
                         return resp
-                except requests.RequestException:
+                except requests.RequestException as e:
+                    # a host that does not resolve is a wrong or expired PLAN_READER_URL, never a
+                    # service waking up: say so now instead of hanging on for the full 90 s
+                    if _dns_failure(e):
+                        raise _BadAddress(READER_URL) from e
                     if time.monotonic() > deadline:
                         raise
                 time.sleep(8)
         try:
             r = await run_in_threadpool(call)          # off the event loop: other requests keep flowing
+        except _BadAddress as e:
+            raise HTTPException(502, f"The plan reader's address can't be found ({e.url}). "
+                                     "Check PLAN_READER_URL on the server.")
         except requests.RequestException:
             raise HTTPException(502, "The plan reader didn't answer. It may be waking up: try again in a minute.")
         if r.status_code in (502, 503, 504):
