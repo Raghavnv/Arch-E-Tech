@@ -146,7 +146,7 @@ function nearestWall(canvas, p) {
   return best;
 }
 
-export default function Canvas2D({ elements, drawingMode, setCanvasElements, blueprintMode, activeTab, smartSnap = false, onSelectionChange, viewKey }) {
+export default function Canvas2D({ elements, drawingMode, setCanvasElements, blueprintMode, activeTab, smartSnap = false, onSelectionChange, viewKey, flags = null }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const fabricRef = useRef(null);
@@ -169,6 +169,12 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
   // the view frames the whole plan when a project opens and when another floor is shown
   const fitPending = useRef(true);
   useEffect(() => { fitPending.current = true; }, [viewKey]);
+  useEffect(() => {
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    canvas.__flags = flags;
+    canvas.requestRenderAll();
+  }, [flags]);
   const fitToPlan = (canvas) => {
     const objs = canvas.getObjects().filter(o => !o.isGrid);
     if (!objs.length) return;
@@ -347,6 +353,18 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
       ctx.transform(v[0], v[1], v[2], v[3], v[4], v[5]);
       canvas.getObjects().forEach((o) => {
         if (o.type === 'room') drawRoomLabel(ctx, o, !!canvas.__blueprint);
+      });
+      // furniture problems (the Furniture panel): the piece, or the strip it needs kept free, in red
+      (canvas.__flags || []).forEach(({ box }) => {
+        if (!box) return;
+        ctx.save();
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 1.5 / (v[0] || 1);
+        ctx.setLineDash([4 / (v[0] || 1), 3 / (v[0] || 1)]);
+        ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        ctx.restore();
       });
       ctx.restore();
     });

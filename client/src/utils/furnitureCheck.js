@@ -91,6 +91,79 @@ export function furnitureProblems(elements) {
   return out;
 }
 
+// Room to use a piece, in metres: [clear in front, clear along one long side]. Kept the same as the
+// placer's CLEARANCE on the server (backend/plan_actions.py).
+export const CLEARANCE = {
+  furniture_bed: [0.5, 0.6], furniture_bed_queen: [0.5, 0.6], furniture_bed_single: [0.45, 0.55], furniture_bunk_bed: [0.45, 0.55],
+  furniture_wardrobe: [0.7, 0], furniture_wardrobe2: [0.7, 0], furniture_wardrobe3: [0.7, 0], furniture_wardrobe_sliding: [0.6, 0],
+  furniture_dresser: [0.6, 0], furniture_kitchen: [0.9, 0], furniture_fridge: [0.8, 0], furniture_desk: [0.7, 0],
+  furniture_vanity: [0.6, 0], furniture_wc: [0.5, 0], furniture_washing_machine: [0.6, 0], furniture_sofa: [0.45, 0],
+  furniture_sofa2: [0.45, 0], furniture_bookshelf: [0.6, 0], furniture_sideboard: [0.6, 0], furniture_tv_unit: [0.4, 0],
+  furniture_storage_shelf: [0.6, 0],
+};
+const U = 20;
+const clashes = (p, q, tol = 0.5) => Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > tol && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > tol;
+
+/** The strips a piece needs kept free: { front, sides } as boxes (sides only for beds). */
+export function clearStrips(e) {
+  const [fm, sm] = CLEARANCE[e.type] || [0, 0];
+  const f = footprint(e);
+  const [fx, fy] = [-f.back[0], -f.back[1]];
+  const D = fm * U, S = sm * U, head = 0.5 * U;
+  let front = null;
+  if (D) {
+    front = fy > 0 ? { x0: f.x0, x1: f.x1, y0: f.y1, y1: f.y1 + D } : fy < 0 ? { x0: f.x0, x1: f.x1, y0: f.y0 - D, y1: f.y0 }
+      : fx > 0 ? { x0: f.x1, x1: f.x1 + D, y0: f.y0, y1: f.y1 } : { x0: f.x0 - D, x1: f.x0, y0: f.y0, y1: f.y1 };
+  }
+  let sides = [];
+  if (S) {
+    if (fy) {
+      const [ya, yb] = fy > 0 ? [f.y0 + head, f.y1] : [f.y0, f.y1 - head];
+      sides = [{ x0: f.x0 - S, x1: f.x0, y0: ya, y1: yb }, { x0: f.x1, x1: f.x1 + S, y0: ya, y1: yb }];
+    } else {
+      const [xa, xb] = fx > 0 ? [f.x0 + head, f.x1] : [f.x0, f.x1 - head];
+      sides = [{ x0: xa, x1: xb, y0: f.y0 - S, y1: f.y0 }, { x0: xa, x1: xb, y0: f.y1, y1: f.y1 + S }];
+    }
+  }
+  return { front, sides };
+}
+
+/** [{id, type, floor, problem, box}] for every piece there isn't room to use: a wardrobe that can't
+ *  open, a counter with no room to stand, a bed you can't get into. box is the strip that is blocked. */
+export function clearanceProblems(elements) {
+  const out = [];
+  for (const fl of new Set(elements.map(floorOf))) {
+    const here = elements.filter(e => floorOf(e) === fl);
+    const rooms = here.filter(e => e.type === 'room').map(roomBox);
+    const walls = here.filter(e => e.type === 'wall').map(segment);
+    const solid = here.filter(e => e.type?.startsWith('furniture_'))
+      .filter(e => !FLAT.has(e.type) && !WALL_MOUNTED.has(e.type));
+    const boxes = new Map(solid.map(e => [e.id, footprint(e)]));
+    const blocked = (b, self) => {
+      const room = rooms.find(r => inBox((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, r));
+      if (!room || b.x0 < room.x0 - 1 || b.y0 < room.y0 - 1 || b.x1 > room.x1 + 1 || b.y1 > room.y1 + 1) return 'a wall';
+      if (walls.some(s => (s.h ? s.c > b.y0 + 2 && s.c < b.y1 - 2 && Math.min(b.x1, s.hi) - Math.max(b.x0, s.lo) > 2
+        : s.c > b.x0 + 2 && s.c < b.x1 - 2 && Math.min(b.y1, s.hi) - Math.max(b.y0, s.lo) > 2))) return 'a wall';
+      const hit = solid.find(o => o.id !== self && clashes(b, boxes.get(o.id), 2));
+      return hit ? (catalogItem(hit.type)?.name || hit.type.replace('furniture_', '').replace(/_/g, ' ')).toLowerCase() : null;
+    };
+    for (const e of solid) {
+      if (!CLEARANCE[e.type]) continue;
+      const { front, sides } = clearStrips(e);
+      const name = catalogItem(e.type)?.name || e.type.replace('furniture_', '').replace(/_/g, ' ');
+      const need = CLEARANCE[e.type];
+      if (front) {
+        const by = blocked(front, e.id);
+        if (by) out.push({ id: e.id, type: e.type, floor: fl, box: front, problem: `${name}: less than ${need[0]} m clear in front (blocked by ${by})` });
+      }
+      if (sides.length && sides.every(z => blocked(z, e.id))) {
+        out.push({ id: e.id, type: e.type, floor: fl, box: sides[0], problem: `${name}: no ${need[1]} m walkway along either side to get in` });
+      }
+    }
+  }
+  return out;
+}
+
 /** A wall-mounted piece moved to the nearest stretch of real wall in its room (clear of windows,
  *  doors and other furniture), or null when there is none. */
 export function rehang(e, elements) {

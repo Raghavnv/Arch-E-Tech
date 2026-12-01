@@ -100,7 +100,7 @@ DEFAULT_SET = {
     "kitchen": ["furniture_kitchen", "furniture_fridge"],
     "master_bedroom": ["furniture_bed", "furniture_wardrobe3", "furniture_dresser"],
     "bedroom": ["furniture_bed_queen", "furniture_wardrobe2", "furniture_bedside"],
-    "bathroom": ["furniture_wc", "furniture_vanity", "furniture_shower"],
+    "bathroom": ["furniture_shower", "furniture_wc", "furniture_vanity"],
     "study": ["furniture_desk", "furniture_office_chair", "furniture_bookshelf"],
     "utility": ["furniture_washing_machine", "furniture_storage_shelf"],
     "closet": ["furniture_wardrobe_sliding"],
@@ -109,6 +109,41 @@ DEFAULT_SET = {
     "balcony": ["furniture_outdoor_chair", "furniture_outdoor_chair", "furniture_planter"],
     "terrace": ["furniture_outdoor_table", "furniture_outdoor_chair", "furniture_outdoor_chair", "furniture_swing", "furniture_planter"],
 }
+
+
+SMALLER = {
+    "furniture_bed": [("furniture_bed_queen", None), ("furniture_bed_single", None)],
+    "furniture_bed_queen": [("furniture_bed_single", None)],
+    "furniture_wardrobe3": [("furniture_wardrobe2", None)], "furniture_wardrobe_sliding": [("furniture_wardrobe_sliding", 1.8), ("furniture_wardrobe2", None)],
+    "furniture_sofa": [("furniture_sofa2", None)], "furniture_sofa2": [("furniture_diwan", None)],
+    "furniture_tv_unit": [("furniture_tv_unit", 1.4), ("furniture_tv", None)],
+    "furniture_kitchen": [("furniture_kitchen", 2.2), ("furniture_kitchen", 1.8)],
+    "furniture_fridge": [("furniture_fridge_single", None)], "furniture_vanity": [("furniture_basin", None)],
+    "furniture_shower": [("furniture_shower", 0.8)], "furniture_table": [("furniture_dining_round", None)],
+    "furniture_dresser": [("furniture_dresser", 0.9)], "furniture_desk": [("furniture_desk", 1.0)],
+}
+BACK_TO_WALL = {"furniture_bed", "furniture_bed_queen", "furniture_bed_single", "furniture_bunk_bed", "furniture_tv_unit",
+                "furniture_wardrobe", "furniture_wardrobe2", "furniture_wardrobe3", "furniture_wardrobe_sliding",
+                "furniture_sideboard", "furniture_bookshelf", "furniture_kitchen", "furniture_fridge", "furniture_fridge_single",
+                "furniture_dresser", "furniture_desk", "furniture_storage_shelf", "furniture_washing_machine",
+                "furniture_vanity", "furniture_basin", "furniture_wc", "furniture_console", "furniture_pooja"}
+BED_SIZES = ["furniture_bed", "furniture_bed_queen", "furniture_bed_single"]
+
+KIND_WORDS = [("master_bedroom", r"master|main bed|mbr"), ("bathroom", r"bath|toilet|wc|washroom|powder|ensuite"),
+              ("kitchen", r"kitchen|pantry"), ("dining", r"dining"), ("living", r"living|hall\b|drawing|sitting"),
+              ("lounge", r"lounge|family|tv room|media"), ("bedroom", r"bed|guest|kids|child"),
+              ("study", r"study|office|library|work"), ("utility", r"utility|laundry|wash area|store"),
+              ("closet", r"closet|dress|wardrobe"), ("balcony", r"balcony|sit.?out"), ("terrace", r"terrace|roof"),
+              ("patio", r"patio|courtyard|garden"), ("deck", r"deck"), ("hallway", r"passage|corridor|lobby|foyer|entry|stair")]
+
+
+def guess_kind(name):
+    """The kind of room a name like "Bed Room 2" or "Toilet" means; None when it says nothing."""
+    n = (name or "").lower()
+    for k, pat in KIND_WORDS:
+        if re.search(pat, n):
+            return k
+    return None
 
 
 class ActionError(Exception):
@@ -250,6 +285,45 @@ def furniture_piece(t, cx, cy, back, floor, w_m=None, d_m=None):
     r = math.radians(a)
     return {"id": new_id(t), "type": t, "left": round(cx - w / 2 * math.cos(r)), "top": round(cy - w / 2 * math.sin(r)),
             "width": w, "height": d, "angle": a, "floor": floor}
+
+
+# Room to use a piece: (clear in front of it, clear along one long side), metres. A bed needs space at its
+# foot and along one side to get in; a wardrobe, counter or desk needs room in front to open and stand.
+CLEARANCE = {
+    "furniture_bed": (0.5, 0.6), "furniture_bed_queen": (0.5, 0.6), "furniture_bed_single": (0.45, 0.55),
+    "furniture_bunk_bed": (0.45, 0.55),
+    "furniture_wardrobe": (0.7, 0), "furniture_wardrobe2": (0.7, 0), "furniture_wardrobe3": (0.7, 0),
+    "furniture_wardrobe_sliding": (0.6, 0), "furniture_dresser": (0.6, 0), "furniture_kitchen": (0.9, 0),
+    "furniture_fridge": (0.8, 0), "furniture_desk": (0.7, 0), "furniture_vanity": (0.6, 0),
+    "furniture_wc": (0.5, 0), "furniture_washing_machine": (0.6, 0), "furniture_sofa": (0.45, 0),
+    "furniture_sofa2": (0.45, 0), "furniture_bookshelf": (0.6, 0), "furniture_sideboard": (0.6, 0),
+    "furniture_tv_unit": (0.4, 0), "furniture_storage_shelf": (0.6, 0),
+}
+
+
+def clear_strips(e):
+    """The boxes a piece needs kept free: (front, [side, side]); side strips only for beds."""
+    front_m, side_m = CLEARANCE.get(e.get("type"), (0, 0))
+    x0, y0, x1, y1 = fbox(e)
+    a = (e.get("angle") or 0) % 360
+    bx, by = round(math.sin(math.radians(a))), -round(math.cos(math.radians(a)))   # the way its back faces
+    fx, fy = -bx, -by
+    D = front_m * U
+    front = None
+    if D:
+        front = {(0, 1): (x0, y1, x1, y1 + D), (0, -1): (x0, y0 - D, x1, y0),
+                 (1, 0): (x1, y0, x1 + D, y1), (-1, 0): (x0 - D, y0, x0, y1)}[(fx, fy)]
+    sides = []
+    S = side_m * U
+    if S:
+        head = 0.5 * U                    # leave the bedside tables' spot at the head
+        if fy:                            # bed runs north-south
+            ya, yb = (y0 + head, y1) if fy > 0 else (y0, y1 - head)
+            sides = [(x0 - S, ya, x0, yb), (x1, ya, x1 + S, yb)]
+        else:
+            xa, xb = (x0 + head, x1) if fx > 0 else (x0, x1 - head)
+            sides = [(xa, y0 - S, xb, y0), (xa, y1, xb, y1 + S)]
+    return front, sides
 
 
 # ----------------------------------------------------------------------------------------------
@@ -787,8 +861,11 @@ class Plan:
         x0, y0, x1, y1 = rbox(r)
         name, w0, d0 = FURNITURE.get(t, (t, 1.0, 0.6))
         w, d = (w_m or w0) * U, (d_m or d0) * U
-        taken = [fbox(e) for e in self.furniture_in(r) if e.get("type") != "furniture_rug"]
+        present = [e for e in self.furniture_in(r) if e.get("type") != "furniture_rug"]
+        taken = [fbox(e) for e in present]
+        keep_free = [z for z in (clear_strips(e)[0] for e in present) if z]   # room in front of what is already there
         taken += [fbox(e) for e in self.of(f, "stairs")]
+        solid = list(taken)                     # things you can't walk through (a door's swing you can)
         # door swings and a walking strip in front of doors
         for o in self.of(f, "door"):
             ax, ay, bx, by = ends(o)
@@ -835,16 +912,37 @@ class Plan:
         if t in WALL_MOUNTED:
             # a real wall behind it (not an open-plan edge), and no window or door in the way
             cands = [(sc, e) for sc, e in cands if self.on_wall(e)]
+        elif t in BACK_TO_WALL:
+            # a bed's headboard, a wardrobe or a TV unit stands against a real wall, not an open-plan edge;
+            # a bed would rather not have its head under a window
+            cands = [(sc + (60 if t in BED_SIZES and not self.on_wall(e) else 0), e) for sc, e in cands if self.on_wall(e, openings=False)]
         cands = [(sc + self.facing_penalty(r, t, e), e) for sc, e in cands]
         cands.sort(key=lambda p: p[0])
-        for _, e in cands:
-            if ok(fbox(e)):
-                self.els.append(e)
-                return e
+        def inside(b):
+            return b[0] >= x0 - 0.5 and b[1] >= y0 - 0.5 and b[2] <= x1 + 0.5 and b[3] <= y1 + 0.5
+
+        def free(b):
+            return inside(b) and not any(boxes_clash(b, q, 0.5) for q in solid)
+
+        def usable(e):
+            b = fbox(e)
+            if any(boxes_clash(b, z, 3) for z in keep_free):
+                return False                              # it would stand where another piece is used from
+            front, sides = clear_strips(e)
+            if front and not free(front):
+                return False
+            return not sides or any(free(z) for z in sides)
+
+        ranked = [e for _, e in cands if ok(fbox(e))]
+        # a piece with no room to use it is left out rather than squeezed in
+        for e in [e for e in ranked if usable(e)] or (ranked[:1] if t not in CLEARANCE else []):
+            self.els.append(e)
+            return e
         raise ActionError(f"there's no free space in {self.name(r)} for a {name.lower()}")
 
-    def on_wall(self, e):
-        """Whether a wall-mounted piece has a solid stretch of wall behind it."""
+    def on_wall(self, e, openings=True):
+        """Whether a piece has a solid stretch of wall behind it (and, with openings, no door or window
+        in the way)."""
         x0, y0, x1, y1 = fbox(e)
         a = (e.get("angle") or 0) % 360
         bx, by = round(math.sin(math.radians(a))), -round(math.cos(math.radians(a)))
@@ -860,7 +958,7 @@ class Plan:
         cover = sum(max(0, min(hi, b) - max(lo, a_)) for a_, b in segs(("wall",)))
         if cover < (hi - lo) * 0.8:
             return False
-        return not any(min(hi, b) - max(lo, a_) > 4 for a_, b in segs(("door", "window")))
+        return not openings or not any(min(hi, b) - max(lo, a_) > 4 for a_, b in segs(("door", "window")))
 
     def facing_penalty(self, r, t, e):
         """A TV goes where the sofa can see it: on the wall opposite the sofa's back."""
@@ -871,6 +969,24 @@ class Plan:
             return 0
         return 0 if ((e.get("angle") or 0) - (sofa.get("angle") or 0)) % 360 == 180 else 200
 
+    def furnish_all(self, floor=None, refurnish=False):
+        """Furniture in every room (of one floor, or all) that has none, each where it belongs.
+        Returns {room name: pieces placed}."""
+        done = {}
+        for r in self.rooms(floor):
+            if not r.get("kind") or r.get("kind") not in KINDS:
+                r["kind"] = guess_kind(r.get("name"))
+            if r["kind"] == "hallway":
+                continue
+            have = self.furniture_in(r)
+            if have and not refurnish:
+                continue
+            self.remove(have)
+            made = self.furnish(r)
+            if made:
+                done[self.name(r)] = len(made)
+        return done
+
     def furnish(self, r, types=None):
         made = []
         name = (r.get("name") or "").lower()
@@ -878,12 +994,89 @@ class Plan:
             types = ["furniture_pooja"]
         elif types is None and re.search(r"store|pantry", name):
             types = ["furniture_storage_shelf", "furniture_storage_shelf"]
+        bed = None
         for t in types or DEFAULT_SET.get(r.get("kind"), []):
-            try:
-                made.append(self.place(r, t))
-            except ActionError:
-                pass
+            # a smaller piece when the room is tight, rather than nothing
+            tries = [(t, None)] + (SMALLER.get(t, []) if types is None else [])
+            for t2, w in tries:
+                try:
+                    if t2 == "furniture_bedside" and bed is not None:
+                        made.extend(self.bedsides(r, bed))
+                    else:
+                        e = self.place(r, t2, w_m=w)
+                        made.append(e)
+                        if t2 in BED_SIZES:
+                            bed = e
+                        if r.get("kind") == "dining" and t2 in ("furniture_table", "furniture_dining_round"):
+                            made.extend(self.chairs_round(r, e))
+                    break
+                except ActionError:
+                    continue
         return made
+
+    def chairs_round(self, r, table):
+        """Dining chairs along both long sides of the table (and its ends when there is room), backs
+        away from it, each inside the room and clear of the walls and doors."""
+        _, cw, cd = FURNITURE["furniture_chair"]
+        cw, cd = cw * U, cd * U
+        x0, y0, x1, y1 = fbox(table)
+        long_x = (x1 - x0) >= (y1 - y0)
+        g = 0.05 * U
+        spots = []
+        if long_x:
+            n = max(1, int((x1 - x0) // (cw + 0.15 * U)))
+            xs = [x0 + (x1 - x0) * (i + 0.5) / n for i in range(n)]
+            spots += [(x, y0 - g - cd / 2, "N") for x in xs] + [(x, y1 + g + cd / 2, "S") for x in xs]
+            spots += [(x0 - g - cd / 2, (y0 + y1) / 2, "W"), (x1 + g + cd / 2, (y0 + y1) / 2, "E")]
+        else:
+            n = max(1, int((y1 - y0) // (cw + 0.15 * U)))
+            ys = [y0 + (y1 - y0) * (i + 0.5) / n for i in range(n)]
+            spots += [(x0 - g - cd / 2, y, "W") for y in ys] + [(x1 + g + cd / 2, y, "E") for y in ys]
+            spots += [((x0 + x1) / 2, y0 - g - cd / 2, "N"), ((x0 + x1) / 2, y1 + g + cd / 2, "S")]
+        rx0, ry0, rx1, ry1 = rbox(r)
+        doors = [fbox({**d, "height": d["width"] * 2}) for d in self.of(fl(r), "door")]
+        out = []
+        for cx, cy, back in spots:
+            e = furniture_piece("furniture_chair", cx, cy, back, fl(r))
+            b = fbox(e)
+            if b[0] < rx0 + 3 or b[1] < ry0 + 3 or b[2] > rx1 - 3 or b[3] > ry1 - 3:
+                continue
+            others = [fbox(o) for o in self.furniture_in(r) if o.get("type") != "furniture_rug"]
+            if any(boxes_clash(b, q, 0.5) for q in others + doors):
+                continue
+            self.els.append(e)
+            out.append(e)
+        return out
+
+    def bedsides(self, r, bed):
+        """A bedside table each side of the bed's head where there is room (one is fine)."""
+        out = []
+        a = math.radians(bed.get("angle") or 0)
+        back = {0: "N", 90: "E", 180: "S", 270: "W"}[round((bed.get("angle") or 0) % 360)]
+        _, w0, d0 = FURNITURE["furniture_bedside"]
+        x0, y0, x1, y1 = fbox(bed)
+        g = 0.05 * U
+        if back in ("N", "S"):
+            cy = (y0 + d0 * U / 2 + 3) if back == "N" else (y1 - d0 * U / 2 - 3)
+            spots = [(x0 - g - w0 * U / 2, cy), (x1 + g + w0 * U / 2, cy)]
+        else:
+            cx = (x1 - d0 * U / 2 - 3) if back == "E" else (x0 + d0 * U / 2 + 3)
+            spots = [(cx, y0 - g - w0 * U / 2), (cx, y1 + g + w0 * U / 2)]
+        rx0, ry0, rx1, ry1 = rbox(r)
+        for cx, cy in spots:
+            e = furniture_piece("furniture_bedside", cx, cy, back, fl(r))
+            b = fbox(e)
+            if b[0] < rx0 + 2 or b[1] < ry0 + 2 or b[2] > rx1 - 2 or b[3] > ry1 - 2:
+                continue
+            others = [fbox(o) for o in self.furniture_in(r) if o.get("type") != "furniture_rug"]
+            doors = [fbox({**d, "height": d["width"] * 2}) for d in self.of(fl(r), "door")]
+            if any(boxes_clash(b, q, 0.5) for q in others + doors):
+                continue
+            self.els.append(e)
+            out.append(e)
+        if not out:
+            raise ActionError("no room for a bedside table")
+        return out
 
     # ---- rooms --------------------------------------------------------------------------------------------
     def add_room(self, kind, next_to, side=None, width_m=None, depth_m=None, name=None, furnish=True, rng=None,

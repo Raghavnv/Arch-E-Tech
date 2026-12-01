@@ -153,6 +153,12 @@ The Studio's right sidebar, styled like the left Tools panel: a search box, then
 | Reports | Materials & schedule | Cement, steel, sand, bricks, tiles, paint… with costs, and a month-by-month build timeline |
 | Reports | PDF Report     | Plan, costs and notes as a PDF |
 
+### Furniture
+Studio → Check → **Furniture**:
+- **Furnish empty rooms** (or **Refurnish every room**) puts the right pieces in each room for what it is: bed, bedside tables and wardrobe in a bedroom, sofa, TV unit and coffee table in the living room, a table with chairs in the dining room, counter and fridge in the kitchen, shower, WC and basin in a bathroom, outdoor seating on a patio or balcony. Beds, wardrobes, counters and TV units stand against a real wall (not an open-plan edge), beds keep their heads off windows where they can, nothing goes in a door's swing, and a smaller piece is used when a room is tight (queen or single bed, single-door fridge, shorter counter). Rooms are recognised by their names when the reader gives no type ("Toilet 2", "Kids Room").
+- Imported plans (Import plan) are furnished the same way, with **Add furniture to every room** ticked by default.
+- **Check:** every piece must be inside its room, not through a wall, not in a doorway, not on another piece, and usable: 0.7 m in front of a wardrobe, 0.9 m in front of a kitchen counter, 0.6 m along one side of a bed to get in, and so on. Problems are listed and outlined in red on the plan, and update as you drag pieces.
+
 ### Walls, floors, ceilings and lights
 In the 3D view the finishes panel has three tabs:
 - **Walls**: 30 paint colours in five families plus any colour; wood panelling (oak, walnut, teak, whitewashed pine, reclaimed, smoked oak); 7 wallpapers (botanical, geometric, pinstripe, damask, art deco, palm, grasscloth); stone cladding (stacked stone, whitewashed brick, marble slab); stone, tile and plaster. A click paints the side of the wall you clicked; "Walls of one room" paints only the side facing that room and only along it, so an accent wall stops at the corner; "Every wall" does both sides.

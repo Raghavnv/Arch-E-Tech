@@ -14,7 +14,7 @@ export const DOCK_GROUPS = [
   ['Style & interiors', ['style', 'photo', 'scan', 'fitted', 'designer', 'facade', 'garden']],
   ['See it', ['walk', 'render', 'immersive', 'video', 'overview', 'ar']],
   ['Plan & build', ['plotmap', 'import', 'compare', 'basement', 'building', 'services', 'future']],
-  ['Check', ['rules', 'comfort', 'solar', 'access', 'quake', 'vastu']],
+  ['Check', ['furniture', 'rules', 'comfort', 'solar', 'access', 'quake', 'vastu']],
   ['Cost & money', ['cost', 'budget', 'loan', 'quote', 'materials', 'trades', 'shop', 'tracker']],
   ['Share & export', ['share', 'brochure', 'sheet', 'dxf', 'finishes', 'pdf']],
 ];

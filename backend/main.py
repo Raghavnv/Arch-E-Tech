@@ -646,6 +646,22 @@ class PlanEditRequest(BaseModel):
     catalog: dict | None = None     # the Studio's paints, finishes, ceilings and styles, so they can be asked for by name
 
 
+class FurnishRequest(BaseModel):
+    elements: list
+    floor: int | None = None        # None: every floor
+    refurnish: bool = False         # also replace furniture in rooms that already have some
+
+
+@app.post("/api/ai/furnish-plan")
+def furnish_plan(req: FurnishRequest):
+    """Furniture for every empty room (an imported or hand-drawn plan has none): each piece against the
+    right wall, clear of doors and windows, with room left to walk round it and use it."""
+    import plan_actions as pa
+    plan = pa.Plan(req.elements)
+    done = plan.furnish_all(req.floor, req.refurnish)
+    return {"elements": plan.els, "furnished": done, "pieces": sum(done.values())}
+
+
 @app.post("/api/ai/edit-plan")
 def edit_plan(req: PlanEditRequest):
     """Change the plan as described ("make this door narrower"); returns the edited elements."""

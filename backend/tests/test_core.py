@@ -352,3 +352,58 @@ class PlanReaderAddress(unittest.TestCase):
         e = self._error("http://127.0.0.1:9/read")
         self.assertIsNotNone(e)
         self.assertFalse(plan_import._dns_failure(e))
+
+
+class FurnishTest(unittest.TestCase):
+    """An imported plan has rooms but no furniture: furnishing it puts the right pieces in each room."""
+
+    def setUp(self):
+        import plan_actions as pa
+        self.pa = pa
+        self.bare = [e for e in demo() if not e["type"].startswith("furniture_")]
+
+    def test_every_room_gets_what_it_is_for(self):
+        plan = self.pa.Plan(self.bare)
+        done = plan.furnish_all()
+        self.assertGreater(sum(done.values()), 25)
+        for r in plan.rooms():
+            have = {e["type"] for e in plan.furniture_in(r)}
+            if r["kind"] in ("bedroom", "master_bedroom"):
+                self.assertTrue(have & set(self.pa.BED_SIZES), f"no bed in {r['name']}")
+            if r["kind"] == "bathroom":
+                self.assertIn("furniture_wc", have, r["name"])
+            if r["kind"] == "kitchen":
+                self.assertIn("furniture_kitchen", have)
+            if r["kind"] == "hallway":
+                self.assertFalse(have, "a passage stays clear")
+
+    def test_every_piece_is_inside_its_room_and_usable(self):
+        plan = self.pa.Plan(self.bare)
+        plan.furnish_all()
+        for r in plan.rooms():
+            x0, y0, x1, y1 = self.pa.rbox(r)
+            for e in plan.furniture_in(r):
+                b = self.pa.fbox(e)
+                self.assertTrue(b[0] >= x0 - 0.5 and b[1] >= y0 - 0.5 and b[2] <= x1 + 0.5 and b[3] <= y1 + 0.5, e["type"])
+                front, _ = self.pa.clear_strips(e)
+                if front:   # room to stand in front of it, inside the room
+                    self.assertTrue(front[0] >= x0 - 0.5 and front[1] >= y0 - 0.5 and front[2] <= x1 + 0.5 and front[3] <= y1 + 0.5,
+                                    f"{e['type']} in {r['name']} faces a wall")
+
+    def test_rooms_with_furniture_are_left_alone_unless_asked(self):
+        plan = self.pa.Plan(demo())
+        had = {r["id"]: sorted(e["id"] for e in plan.furniture_in(r)) for r in plan.rooms()}
+        done = plan.furnish_all()
+        for r in plan.rooms():
+            if had[r["id"]]:
+                self.assertEqual(sorted(e["id"] for e in plan.furniture_in(r)), had[r["id"]], r["name"])
+                self.assertNotIn(r["name"], done)
+        again = self.pa.Plan(demo())
+        redone = again.furnish_all(refurnish=True)
+        self.assertGreater(len(redone), 8)
+
+    def test_room_kind_from_its_name(self):
+        self.assertEqual(self.pa.guess_kind("Toilet 2"), "bathroom")
+        self.assertEqual(self.pa.guess_kind("Master Bed Room"), "master_bedroom")
+        self.assertEqual(self.pa.guess_kind("Kids Room"), "bedroom")
+        self.assertIsNone(self.pa.guess_kind("Room 7"))

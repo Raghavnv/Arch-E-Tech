@@ -114,6 +114,7 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
   const [matrix, setMatrix] = useState(null);
   const [scaleNote, setScaleNote] = useState('');
   const [drawingOpacity, setDrawingOpacity] = useState(0.35);
+  const [furnish, setFurnish] = useState(true);   // the reader finds rooms, not furniture: add it on the way in
   const [measuring, setMeasuring] = useState(false);
   const [points, setPoints] = useState([]);
   const [lengthText, setLengthText] = useState('');
@@ -180,7 +181,16 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
     setStep('saving'); setError('');
     try {
       const name = (file?.name || 'Imported plan').replace(/\.[^.]+$/, '').slice(0, 60) || 'Imported plan';
-      const projectId = await onAccept({ elements, name });
+      let placed = elements;
+      if (furnish) {
+        // every room furnished for what it is; on any failure the plan still goes in, unfurnished
+        const res = await fetch(`${API_URL}/api/ai/furnish-plan`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements }),
+        }).catch(() => null);
+        const d = res?.ok ? await res.json().catch(() => null) : null;
+        if (d?.elements) placed = d.elements;
+      }
+      const projectId = await onAccept({ elements: placed, name });
       if (projectId) {
         // record what was accepted (kept only if the owner agreed to share it)
         await fetch(`${API_URL}/api/plan-imports/${result.id}/accept`, {
@@ -295,6 +305,10 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
               <p className="text-[11px] leading-relaxed text-zinc-500">
                 Check the walls line up. Fix anything in the Studio afterwards.
               </p>
+              <label className="flex items-start gap-2 text-xs text-zinc-300">
+                <input type="checkbox" checked={furnish} onChange={(e) => setFurnish(e.target.checked)} className="mt-0.5 accent-indigo-500" />
+                <span>Add furniture to every room<span className="block text-[11px] text-zinc-500">Beds, sofas, counters and bathroom fittings, each where it belongs.</span></span>
+              </label>
               {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
               <div className="mt-auto flex gap-2">
                 <button onClick={() => setStep('pick')} disabled={step === 'saving'}

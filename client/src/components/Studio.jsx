@@ -31,6 +31,7 @@ import PlotMap from './PlotMap';
 import StudioTour, { tourDone } from './StudioTour';
 import TradeLists from './TradeLists';
 import { AccessPanel, QuakePanel, FutureFloorPanel } from './HouseChecks';
+import FurniturePanel, { furnitureFlags } from './FurniturePanel';
 import { frontOf } from '../utils/facade';
 import { applyFacade, DEFAULT_FACADE } from '../utils/facade';
 import { setSideRange } from '../utils/designStyles';
@@ -117,6 +118,8 @@ export default function Studio() {
   const floorOf = (el) => el.floor || 1;
   // the same array while nothing changed, so the 2D and 3D views don't treat every re-render as a new plan
   const floorElements = useMemo(() => canvasElements.filter(el => floorOf(el) === activeFloor), [canvasElements, activeFloor]);
+  // the Furniture panel outlines its problems on the plan while it is open
+  const furnitureFlagsOnPlan = useMemo(() => (toolPanel === 'furniture' ? furnitureFlags(canvasElements, activeFloor) : null), [toolPanel, canvasElements, activeFloor]);
   const usedFloors = Math.max(1, ...canvasElements.map(floorOf));
   const setFloorElements = (next) => setCanvasElements(prev => {
     const mine = prev.filter(el => floorOf(el) === activeFloor);
@@ -889,6 +892,8 @@ export default function Studio() {
             if (projectId) await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
           } : null}
           onClose={() => setToolPanel(null)} />}
+        {toolPanel === 'furniture' && <FurniturePanel elements={canvasElements} floor={activeFloor} apiUrl={API_URL}
+          onApply={(next) => setCanvasElements(cleanElements(next))} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'access' && <AccessPanel elements={canvasElements} site={projectSite} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'quake' && <QuakePanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'future' && <FutureFloorPanel elements={canvasElements} site={projectSite} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
@@ -1024,7 +1029,7 @@ export default function Studio() {
         </div>
 
         <div className={activeTab === '2D' ? 'absolute inset-0' : 'hidden'}>
-          <Canvas2D elements={floorElements} drawingMode={drawingMode} setCanvasElements={setFloorElements} blueprintMode={blueprintMode} activeTab={activeTab} smartSnap={smartSnap} onSelectionChange={setSelectedEls} viewKey={`${projectId}-${activeFloor}`} />
+          <Canvas2D elements={floorElements} drawingMode={drawingMode} setCanvasElements={setFloorElements} blueprintMode={blueprintMode} activeTab={activeTab} smartSnap={smartSnap} onSelectionChange={setSelectedEls} viewKey={`${projectId}-${activeFloor}`} flags={furnitureFlagsOnPlan} />
         </div>
         {/* mounted only while visible: a WebGL canvas created inside a display:none box stays blank after it is shown */}
         {activeTab === '3D' && (
@@ -1248,6 +1253,8 @@ export default function Studio() {
           { id: 'solar', icon: SunMedium, label: 'Solar & rainwater', desc: 'Rooftop solar, subsidy and payback; rainwater tank and pits', active: toolPanel === 'solar',
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'solar' ? null : 'solar')) },
           { id: 'future', icon: ArrowUpFromLine, label: 'Future floor', desc: 'What it costs to be ready to add a floor later', active: toolPanel === 'future', disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'future' ? null : 'future')) },
+          { id: 'furniture', icon: Sofa, label: 'Furniture', desc: 'Furnish every room, and check each piece fits and can be used', active: toolPanel === 'furniture',
+            disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'furniture' ? null : 'furniture')) },
           { id: 'access', icon: Accessibility, label: 'Accessibility', desc: 'Step-free entry, door widths, a ground-floor bedroom', active: toolPanel === 'access', disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'access' ? null : 'access')) },
           { id: 'quake', icon: Activity, label: 'Earthquake & wind', desc: 'Seismic zone, wind speed and what the plan needs', active: toolPanel === 'quake', disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'quake' ? null : 'quake')) },
           { id: 'vastu', icon: Compass, label: 'Vastu check', desc: 'The plan against Vastu guidelines', active: toolPanel === 'vastu',

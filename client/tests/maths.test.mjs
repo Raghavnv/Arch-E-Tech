@@ -190,7 +190,7 @@ test('the garden maps back onto the house plan for 3D', async () => {
 });
 
 // ---- furniture where it can really be ----------------------------------------------------------
-import { furnitureProblems, fixFurniture } from '../src/utils/furnitureCheck.js';
+import { furnitureProblems, fixFurniture, clearanceProblems } from '../src/utils/furnitureCheck.js';
 
 test('a TV hung on an open-plan edge is moved onto a real wall', () => {
   // two rooms side by side with no wall between them at x = 200; walls round the outside
@@ -205,4 +205,16 @@ test('a TV hung on an open-plan edge is moved onto a real wall', () => {
   const { elements, moved } = fixFurniture(els);
   assert.equal(moved, 1);
   assert.deepEqual(furnitureProblems(elements), []);
+});
+
+test('furniture needs room to be used: a wardrobe that faces a bed, a bed boxed in on both sides', () => {
+  const room = { id: 'r', type: 'room', kind: 'bedroom', left: 100, top: 150, width: 80, height: 100 };   // 4 x 5 m
+  const bed = { id: 'bed', type: 'furniture_bed_queen', left: 124, top: 101.5 + 20.5, width: 32, height: 41, angle: 0 };  // head on the north wall
+  assert.deepEqual(clearanceProblems([room, bed]), [], 'a bed in the middle of a wall is fine');
+  // a wardrobe right at the foot of the bed, facing it: no room to open its doors
+  const robe = { id: 'w', type: 'furniture_wardrobe2', left: 152, top: 148, width: 24, height: 12, angle: 180 };   // angle 180 runs west from left
+  const p = clearanceProblems([room, bed, robe]);
+  assert.ok(p.some(x => x.id === 'w' && /in front/.test(x.problem)), JSON.stringify(p));
+  // the demo house as built: every piece can be used
+  assert.deepEqual(clearanceProblems(els()).filter(x => x.type === 'furniture_bed'), []);
 });
