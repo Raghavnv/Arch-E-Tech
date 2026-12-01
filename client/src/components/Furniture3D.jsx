@@ -27,7 +27,7 @@ export function surfaceOf(hex = '#888888') {
 }
 
 /** Material props for a surface kind in a colour (a style's recolour wins over the wood photo). */
-function useSurface(kind, color, recoloured = false) {
+export function useSurface(kind, color, recoloured = false) {
   const oak = useSharedPBR('oak_veneer_01', 1, 1);
   const walnut = useSharedPBR('walnut_veneer', 1, 1);
   const linen = useSharedPBR('rough_linen', 3, 3);
@@ -47,7 +47,7 @@ function useSurface(kind, color, recoloured = false) {
 }
 
 /** A rounded block. `r` is the corner radius in metres (kept inside the block's size). */
-function Block({ size: [w, h, d], at = [0, 0, 0], r = 0.02, rot, mat, cast = true }) {
+export function Block({ size: [w, h, d], at = [0, 0, 0], r = 0.02, rot, mat, cast = true }) {
   const radius = Math.max(0.001, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
   return (
     <RoundedBox args={[Math.max(0.005, w), Math.max(0.005, h), Math.max(0.005, d)]} radius={radius} smoothness={3}
@@ -57,7 +57,7 @@ function Block({ size: [w, h, d], at = [0, 0, 0], r = 0.02, rot, mat, cast = tru
   );
 }
 
-function Leg({ at, h, r = 0.025, mat, taper = 0.7 }) {
+export function Leg({ at, h, r = 0.025, mat, taper = 0.7 }) {
   return (
     <mesh position={[at[0], h / 2, at[1]]} castShadow>
       <cylinderGeometry args={[r * taper, r, h, 12]} />

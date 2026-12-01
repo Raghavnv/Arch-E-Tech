@@ -14,6 +14,7 @@ import { FLOOR_BY_ID, floorTexture3D } from '../utils/floorFinishes';
 import { panelLayout, PANEL_SIZE } from '../utils/solar';
 import Garden3D from './Garden3D';
 import { BuiltinFurniture, CatalogPiece } from './Furniture3D';
+import { DetailedFurniture, DETAILED_TYPES } from './FurnitureModels';
 import StillRender from './StillRender';
 const BUILTIN_TYPES = { furniture_bed: 1, furniture_sofa: 1, furniture_table: 1, furniture_armchair: 1, furniture_bathtub: 1, furniture_vanity: 1, furniture_kitchen: 1, furniture_plant: 1 };
 import { EffectComposer, N8AO, Bloom, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -387,6 +388,13 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
     if (inR(px - nx * 0.5, pz - nz * 0.5)) return -1;
     return 0;
   };
+  // which way is outdoors: +1 / -1 along the wall's normal when only one side is a room, else 0
+  const exteriorSide = (px, pz) => {
+    const inR = (x, z) => rooms.some(q => x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d);
+    const a = inR(px + nx * 0.5, pz + nz * 0.5), b = inR(px - nx * 0.5, pz - nz * 0.5);
+    return a === b ? 0 : (a ? -1 : 1);
+  };
+  const facadeTrim = useContext(FacadeContext)?.parapet || '#cfc8bd';
   const matProps = useWallMaterial(material, isColor, length, WALL_HEIGHT);
   // finishes on one face only: one, or a list (a wall shared by several rooms, each its own colour)
   const listOf = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -537,6 +545,26 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
           <WindowGlass w={opLen - 0.08} h={windowHeight - 0.08} />
         </group>
       );
+      // outside walls: a stone sill under the window and a concrete sunshade (chajja) over it, the way
+      // houses here are built; inside, a slim sill. A wall between two rooms gets neither.
+      const outward = exteriorSide(opCenterX, opCenterZ);
+      if (outward) {
+        const off = (k) => [opCenterX + nx * outward * k, opCenterZ + nz * outward * k];
+        const shade = facadeTrim;
+        const [sx, sz] = off(depth / 2 + 0.06), [cx2, cz2] = off(depth / 2 + 0.24), [ix, iz] = off(-(depth / 2 + 0.025));
+        segments.push(
+          <group key={`window-sill-out-${idx}`} position={[sx, WINDOW_SILL_HEIGHT - 0.03, sz]} rotation={[0, rotY, 0]}>
+            <mesh castShadow receiveShadow><boxGeometry args={[opLen + 0.12, 0.05, 0.12 + depth * 0.2]} /><meshStandardMaterial color="#d8d2c6" roughness={0.55} /></mesh>
+          </group>,
+          <group key={`window-chajja-${idx}`} position={[cx2, WINDOW_HEADER_HEIGHT + 0.12, cz2]} rotation={[0, rotY, 0]}>
+            <mesh castShadow receiveShadow><boxGeometry args={[opLen + 0.3, 0.07, 0.48]} /><meshStandardMaterial color={shade} roughness={0.8} /></mesh>
+            <mesh position={[0, -0.05, 0]} castShadow><boxGeometry args={[opLen + 0.3, 0.035, 0.03]} /><meshStandardMaterial color={shade} roughness={0.8} /></mesh>
+          </group>,
+          <group key={`window-sill-in-${idx}`} position={[ix, WINDOW_SILL_HEIGHT - 0.015, iz]} rotation={[0, rotY, 0]}>
+            <mesh receiveShadow><boxGeometry args={[opLen + 0.06, 0.03, 0.06]} /><meshStandardMaterial color="#efece6" roughness={0.4} /></mesh>
+          </group>,
+        );
+      }
       // curtains or blinds on the room side of the window
       const treat = op.raw?.treatment;
       const inward = treat && treat !== 'none' ? interiorSide(opCenterX, opCenterZ) : 0;
@@ -657,10 +685,11 @@ function CatalogFurniture({ el, item }) {
   );
 }
 
-function ProceduralFurniture({ el }) {
+function ProceduralFurniture({ el, roomSeed }) {
   const catalogue = catalogItem(el?.type);
   // the detailed pieces (rounded, cushioned, real wood and fabric); the plain ones below on Fast
   const fast = useContext(QualityContext) === 'fast';
+  if (!fast && DETAILED_TYPES.has(el?.type)) return <DetailedFurniture el={el} item={catalogue} roomSeed={roomSeed} />;
   if (!fast && el?.type in BUILTIN_TYPES) return <BuiltinFurniture el={el} />;
   if (catalogue && !catalogue.builtin) return fast ? <CatalogFurniture el={el} item={catalogue} /> : <CatalogPiece el={el} item={catalogue} />;
   const w = (el?.width || 80) * 0.05;
@@ -1191,6 +1220,17 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
   const { wallData, standaloneOpenings, furniture, stairs, stairHoles, railings } = useProcessedArchitecture(elements);
   const roomRects = useMemo(() => elements.filter(el => el && el.type === 'room' && !OPEN_AIR.has(el.kind)).map(roomRect), [elements]);
   const rooms = useMemo(() => elements.filter(el => el && el.type === 'room'), [elements]);
+  // which room each piece stands in: the pieces in one room share a colour scheme, other rooms differ
+  const roomOfPiece = useMemo(() => {
+    const out = new Map();
+    for (const f of furniture) {
+      const a = ((f.angle || 0) * Math.PI) / 180;
+      const x = (f.left || 0) + ((f.width || 0) / 2) * Math.cos(a), y = (f.top || 0) + ((f.width || 0) / 2) * Math.sin(a);
+      const r = rooms.find(q => x > q.left && x < q.left + q.width && y > q.top - q.height / 2 && y < q.top + q.height / 2);
+      out.set(f, r ? (r.id || `${r.left},${r.top}`) : undefined);
+    }
+    return out;
+  }, [furniture, rooms]);
   // the slab above this storey is cut where the stairs from here come up
   const holesAbove = useMemo(() => stairs.map(stairRect), [stairs]);
   const holesHere = useMemo(() => stairHoles.filter(s => s.arrival).map(stairRect), [stairHoles]);
@@ -1205,7 +1245,7 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       {wallData.map(wall => <ArchitecturalWall key={wall.id} wall={wall} onPaint={onPaint} rooms={roomRects} />)}
       <Skirting rooms={rooms} doors={elements.filter(e => e && e.type === 'door')} />
       {standaloneOpenings.map((op, i) => <StandaloneOpening key={op.id || i} el={op} />)}
-      {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} />)}
+      {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} roomSeed={roomOfPiece.get(item)} />)}
       {stairs.map((item, i) => <ProceduralStairs key={item.id || i} el={item} />)}
       {railings.map((item, i) => <ProceduralRailing key={item.id || i} el={item} />)}
       {/* lower storeys always have a ceiling (the next floor's slab); the top one when the roof is on */}
