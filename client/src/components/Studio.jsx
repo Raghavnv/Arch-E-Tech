@@ -1070,7 +1070,7 @@ export default function Studio() {
         {activeTab === '3D' && (
           <div className="absolute inset-0">
             <Canvas3D 
-              elements={stacked && !walkthroughMode ? canvasElements : floorElements} 
+              elements={stacked || walkthroughMode ? canvasElements : floorElements}   // the walk covers every floor 
               timeOfDay={timeOfDay} 
               onPaint={handlePaintWall} 
               walkthroughMode={walkthroughMode}

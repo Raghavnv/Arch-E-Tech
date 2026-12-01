@@ -43,7 +43,11 @@ const PLAYER_RADIUS = 0.45;
  * Returns solid wall segments (with headers/sills) and physical door/window frames.
  */
 function useProcessedArchitecture(elements) {
-  return useMemo(() => {
+  return useMemo(() => processArchitecture(elements), [elements]);
+}
+
+function processArchitecture(elements) {
+  return (() => {
     const walls = elements.filter(el => el && el.type === 'wall');
     const doors = elements.filter(el => el && el.type === 'door');
     const windows = elements.filter(el => el && el.type === 'window');
@@ -151,7 +155,8 @@ function useProcessedArchitecture(elements) {
 
     wallData.forEach(wall => {
       let currentPos = 0;
-      wall.openings.forEach(op => {
+      // only doorways are gaps: you can't walk out through a window
+      wall.openings.filter(op => op.type === 'door').forEach(op => {
         if (op.start > currentPos + 0.1) {
           // Solid wall segment
           const s0 = currentPos;
@@ -209,7 +214,7 @@ function useProcessedArchitecture(elements) {
       collisionSegments,
       bounds
     };
-  }, [elements]);
+  })();
 }
 
 // =================================================================
@@ -825,9 +830,9 @@ function ProceduralStairs({ el }) {
   const startX = (el.left || 0) * SCALE;
   const startZ = (el.top || 0) * SCALE;
   
-  // Total stairs height = 3.0m (matching standard floor height)
-  const totalHeight = 3.0;
-  const numSteps = 14;
+  // a flight climbs a whole storey, slab and all, so its top step meets the floor above
+  const totalHeight = FLOOR_TO_FLOOR;
+  const numSteps = 17;
   const stepHeight = totalHeight / numSteps;
   const stepDepth = length / numSteps;
 
@@ -1283,7 +1288,7 @@ export { SCALE as PLAN_SCALE, FLOOR_TO_FLOOR, useProcessedArchitecture };
 
 /** First-person walking: mouse look, WASD, sliding along walls. `start` = { at: [x, z], look: [x, z] }
  *  places the walker; `groundAt(x, z)` gives the floor height to stand on (steps, a plinth). */
-export function FirstPersonPlayer({ collisionSegments, bounds, initialPosition, onLockChange, start, groundAt, dragLook = false }) {
+export function FirstPersonPlayer({ collisionSegments, collisionAt, bounds, initialPosition, onLockChange, start, groundAt, dragLook = false }) {
   const { camera, gl } = useThree();
   const controlsRef = useRef(null);
   const [_isLocked, setIsLocked] = useState(false);
@@ -1299,7 +1304,8 @@ export function FirstPersonPlayer({ collisionSegments, bounds, initialPosition, 
 
   const velocity = useRef(new THREE.Vector3());
   const bobTimer = useRef(0);
-  const floorY = useRef(start && groundAt ? groundAt(start.at[0], start.at[1]) : 0);
+  const floorY = useRef(start && groundAt ? groundAt(start.at[0], start.at[1], 0) : 0);
+  useEffect(() => { if (import.meta.env.DEV) window.__setFloorY = (y) => { floorY.current = y; }; }, []);   // tests teleport the walker
 
   // place the walker once, when the walkthrough starts: re-running this whenever the parent re-rendered
   // (a new bounds object each time) is what kept snapping people back to the start after a few steps
@@ -1308,7 +1314,7 @@ export function FirstPersonPlayer({ collisionSegments, bounds, initialPosition, 
     if (spawned.current) return;
     spawned.current = true;
     if (start) {
-      camera.position.set(start.at[0], PLAYER_HEIGHT + (groundAt ? groundAt(start.at[0], start.at[1]) : 0), start.at[1]);
+      camera.position.set(start.at[0], PLAYER_HEIGHT + (groundAt ? groundAt(start.at[0], start.at[1], 0) : 0), start.at[1]);
       camera.lookAt(start.look[0], camera.position.y - 0.2, start.look[1]);
     } else if (initialPosition) {
       camera.position.set(initialPosition[0], PLAYER_HEIGHT, initialPosition[1]);
@@ -1437,34 +1443,27 @@ export function FirstPersonPlayer({ collisionSegments, bounds, initialPosition, 
     velocity.current.x *= damping;
     velocity.current.z *= damping;
 
-    // Next candidate position
-    let nextX = camera.position.x + velocity.current.x * dt;
-    let nextZ = camera.position.z + velocity.current.z * dt;
-
-    // Check collision against all solid wall segments (Doorways are open so player walks through!)
-    for (const seg of collisionSegments) {
-      const vx = seg.x1 - seg.x0;
-      const vz = seg.z1 - seg.z0;
-      const segLenSq = vx * vx + vz * vz;
-      if (segLenSq < 0.001) continue;
-
-      // Project player onto segment line
-      const t = Math.max(0, Math.min(1, ((nextX - seg.x0) * vx + (nextZ - seg.z0) * vz) / segLenSq));
-      const closestX = seg.x0 + t * vx;
-      const closestZ = seg.z0 + t * vz;
-
-      const dx = nextX - closestX;
-      const dz = nextZ - closestZ;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      const minDist = PLAYER_RADIUS + (seg.depth || 0.2) / 2;
-
-      if (dist < minDist && dist > 0.0001) {
-        // Resolve collision: push out along normal
-        const pushDist = minDist - dist;
-        const nx = dx / dist;
-        const nz = dz / dist;
-        nextX += nx * pushDist;
-        nextZ += nz * pushDist;
+    // move in short steps, so a slow frame can't carry you through a wall
+    const walls = collisionAt ? collisionAt(floorY.current) : collisionSegments;
+    const mx = velocity.current.x * dt, mz = velocity.current.z * dt;
+    const steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / 0.12));
+    let nextX = camera.position.x, nextZ = camera.position.z;
+    for (let k = 0; k < steps; k++) {
+      nextX += mx / steps;
+      nextZ += mz / steps;
+      // push out of every solid wall segment (doorways are open, so you walk through them)
+      for (const seg of walls) {
+        const vx = seg.x1 - seg.x0, vz = seg.z1 - seg.z0;
+        const segLenSq = vx * vx + vz * vz;
+        if (segLenSq < 0.001) continue;
+        const t = Math.max(0, Math.min(1, ((nextX - seg.x0) * vx + (nextZ - seg.z0) * vz) / segLenSq));
+        const dx = nextX - (seg.x0 + t * vx), dz = nextZ - (seg.z0 + t * vz);
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        const minDist = PLAYER_RADIUS + (seg.depth || 0.2) / 2;
+        if (dist < minDist && dist > 0.0001) {
+          nextX += (dx / dist) * (minDist - dist);
+          nextZ += (dz / dist) * (minDist - dist);
+        }
       }
     }
 
@@ -1475,7 +1474,7 @@ export function FirstPersonPlayer({ collisionSegments, bounds, initialPosition, 
     const bobOffset = Math.sin(bobTimer.current) * (keys.current.sprint ? 0.04 : 0.02);
     if (groundAt) {
       // ease up and down steps rather than jumping
-      floorY.current += (groundAt(nextX, nextZ) - floorY.current) * Math.min(1, dt * 12);
+      floorY.current += (groundAt(nextX, nextZ, floorY.current) - floorY.current) * Math.min(1, dt * 12);
     }
     camera.position.y = PLAYER_HEIGHT + floorY.current + bobOffset;
   });
@@ -1522,13 +1521,93 @@ function PoseProbe({ out }) {
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
     camera.getWorldDirection(v);
-    out.current = { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(v.x, v.z) };
+    out.current = { x: camera.position.x, z: camera.position.z, y: camera.position.y - PLAYER_HEIGHT, yaw: Math.atan2(v.x, v.z) };
   });
   return null;
 }
 
 /** A small plan in the corner during the walkthrough: the rooms, the room you are in, and you. */
-function MiniMap({ rooms, pose }) {
+/** Tells the page which storey the walker is on (for the minimap), a few times a second. */
+function LevelWatch({ walk, pose, onLevel }) {
+  useEffect(() => {
+    if (!walk) return undefined;
+    const t = setInterval(() => onLevel(walk.levelAt(pose.current?.y ?? 0)), 250);
+    return () => clearInterval(t);
+  }, [walk, pose, onLevel]);
+  return null;
+}
+
+/*
+ * The walkthrough's model of the whole house. groundAt(x, z, y) is the floor under you: a step of a
+ * flight (when you are already on it, or at its foot or head), the ramp down to the basement, or the
+ * storey nearest your feet; collisionAt(y) is the walls of that storey plus railings round each flight
+ * and the stair openings, so you go up and down the stairs rather than through them.
+ */
+function walkModel(levels) {
+  const multi = levels.length > 1;
+  const base = (lv) => (multi ? levelY(lv) : 0);
+  const order = levels.map(l => l.level);
+  const above = (lv) => order[order.indexOf(lv) + 1];
+  const flights = [];
+  const segs = new Map(levels.map(l => [l.level, [...processArchitecture(l.elements).collisionSegments]]));
+  const rooms = new Map(levels.map(l => [l.level, l.elements.filter(e => e.type === 'room').map(r => ({ r, q: roomRect(r) }))]));
+  const ramps = [];
+  for (const { level, elements } of levels) {
+    for (const st of elements.filter(e => e.type === 'stairs' && !e.arrival)) {
+      const a = ((st.angle || 0) * Math.PI) / 180, ux = Math.cos(a), uz = Math.sin(a);
+      const L = Math.max((st.width || 60) * SCALE, 1.2), W = Math.max((st.height || 20) * SCALE, 0.9);
+      const x0 = (st.left || 0) * SCALE, z0 = (st.top || 0) * SCALE, nx = -uz, nz = ux;
+      const up = above(level);
+      const f = { x0, z0, ux, uz, nx, nz, L, W, from: base(level), to: up != null ? base(up) : base(level) + FLOOR_TO_FLOOR, level, up };
+      flights.push(f);
+      // rails down both sides; the storey below is closed at the head (under the slab), the one above at the foot (the opening)
+      const side = (s0, s1, o) => ({ x0: x0 + ux * s0 + nx * o, z0: z0 + uz * s0 + nz * o, x1: x0 + ux * s1 + nx * o, z1: z0 + uz * s1 + nz * o, depth: 0.08 });
+      // below, the first half metre is open (step on from the side); above, the last metre (step off onto the landing)
+      const rails = (a0, a1) => [side(a0, a1, -W / 2 - 0.05), side(a0, a1, W / 2 + 0.05)];
+      const end = (s0) => ({ x0: x0 + ux * s0 + nx * (-W / 2), z0: z0 + uz * s0 + nz * (-W / 2), x1: x0 + ux * s0 + nx * (W / 2), z1: z0 + uz * s0 + nz * (W / 2), depth: 0.08 });
+      segs.get(level)?.push(...rails(0.5, L), end(L + 0.1));
+      if (up != null) segs.get(up)?.push(...rails(0, Math.max(0.5, L - 1.0)), end(-0.1));
+    }
+    for (const r of elements.filter(e => e.type === 'room' && e.kind === 'ramp')) {
+      const q = roomRect(r);
+      const [sx, sy] = r.slope || [0, -1];
+      const alongZ = Math.abs(sy) >= Math.abs(sx);
+      const L = alongZ ? q.d : q.w, drop = r.drop_m || FLOOR_TO_FLOOR, landing = Math.min(r.landing_m ?? 1, L / 3);
+      const n = Math.hypot(sx, sy) || 1;
+      ramps.push({ q, cx: q.x + q.w / 2, cz: q.z + q.d / 2, sx: sx / n, sz: sy / n, L, drop, landing, top: base(level) });
+      // its retaining walls, both at the top and down in the basement
+      const w = alongZ ? [[q.x, q.z, q.x, q.z + q.d], [q.x + q.w, q.z, q.x + q.w, q.z + q.d]] : [[q.x, q.z, q.x + q.w, q.z], [q.x, q.z + q.d, q.x + q.w, q.z + q.d]];
+      const walls = w.map(([a, b, c, d]) => ({ x0: a, z0: b, x1: c, z1: d, depth: 0.22 }));
+      segs.get(level)?.push(...walls);
+      if (segs.has(-1)) segs.get(-1).push(...walls);
+    }
+  }
+  const levelAt = (y) => order.reduce((best, lv) => (Math.abs(base(lv) - y) < Math.abs(base(best) - y) ? lv : best), order.includes(1) ? 1 : order[0]);
+  const groundAt = (x, z, y = 0) => {
+    for (const f of flights) {
+      const s0 = (x - f.x0) * f.ux + (z - f.z0) * f.uz, o = (x - f.x0) * f.nx + (z - f.z0) * f.nz;
+      if (Math.abs(o) > f.W / 2 + 0.1 || s0 < -0.25 || s0 > f.L + 0.25) continue;
+      const h = f.from + (f.to - f.from) * Math.max(0, Math.min(1, s0 / f.L));
+      if (Math.abs(h - y) < 0.8) return h;                         // on the flight, or stepping onto it
+    }
+    for (const rp of ramps) {
+      if (x < rp.q.x || x > rp.q.x + rp.q.w || z < rp.q.z || z > rp.q.z + rp.q.d) continue;
+      const u = (x - rp.cx) * rp.sx + (z - rp.cz) * rp.sz;         // metres downhill from the middle
+      const h = rp.top - rp.drop * Math.max(0, Math.min(1, (u + rp.L / 2 - rp.landing) / (rp.L - rp.landing)));
+      if (Math.abs(h - y) < 0.8) return h;
+    }
+    // the storey nearest your feet; off the edge of an upper floor you stay at its height (rails and
+    // walls keep you in), outdoors at ground level
+    const lv = levelAt(y);
+    if (lv === 1 || !multi) return base(lv);
+    const inside = (rooms.get(lv) || []).some(o => x >= o.q.x - 0.3 && x <= o.q.x + o.q.w + 0.3 && z >= o.q.z - 0.3 && z <= o.q.z + o.q.d + 0.3);
+    return inside ? base(lv) : base(order.includes(1) ? 1 : lv);
+  };
+  const collisionAt = (y) => segs.get(levelAt(y + 0.4)) || [];
+  return { groundAt, collisionAt, levelAt };
+}
+
+function MiniMap({ rooms, pose, floorName = '' }) {
   const ref = useRef(null);
   const [here, setHere] = useState('');
   useEffect(() => {
@@ -1573,6 +1652,7 @@ function MiniMap({ rooms, pose }) {
     <div className="pointer-events-none absolute left-4 top-20 z-30 rounded-xl border border-white/10 bg-black/60 p-2 backdrop-blur-md">
       <canvas ref={ref} style={{ width: 180, height: 180 }} />
       <p className="mt-1 text-center text-[11px] font-semibold text-white">{here}</p>
+      {floorName && <p className="text-center text-[10px] text-white/60">{floorName}</p>}
     </div>
   );
 }
@@ -1595,8 +1675,11 @@ export default function Canvas3D({
     elements.forEach(el => { if (el) (by[el.floor || 1] = by[el.floor || 1] || []).push(el); });
     return Object.keys(by).map(Number).sort((a, b) => a - b).map(level => ({ level, elements: by[level] }));
   }, [elements]);
-  const ground = levels.length ? levels[0].elements : elements;
-  const { collisionSegments, bounds } = useProcessedArchitecture(walkthroughMode ? ground : elements);
+  const { collisionSegments, bounds } = useProcessedArchitecture(elements.filter(e => (e?.floor || 1) >= 1));
+  // the walk covers the whole house: every storey's walls, the stairs between them and the ramp down
+  const walk = useMemo(() => (walkthroughMode ? walkModel(levels) : null), [walkthroughMode, levels]);
+  const [walkLevel, setWalkLevel] = useState(1);
+  useEffect(() => { if (import.meta.env.DEV) window.__walk = walk; }, [walk]);
   const height = levels.length ? levels[levels.length - 1].level * FLOOR_TO_FLOOR : FLOOR_TO_FLOOR;
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [showLabels, setShowLabels] = useState(() => { try { return localStorage.getItem('studio_3d_labels') !== '0'; } catch { return true; } });
@@ -1736,7 +1819,10 @@ export default function Canvas3D({
         {walkthroughMode ? (
           <FirstPersonPlayer
             collisionSegments={collisionSegments}
+            collisionAt={walk?.collisionAt}
+            groundAt={walk?.groundAt}
             bounds={bounds}
+            dragLook                          // a trackpad, or a browser that refuses to capture the mouse, can still look and walk
             onLockChange={setIsPointerLocked}
           />
         ) : (
@@ -1769,7 +1855,9 @@ export default function Canvas3D({
         )}
       </Canvas>
 
-      {walkthroughMode && <MiniMap rooms={(levels[0]?.elements || []).filter(e => e.type === 'room')} pose={pose} />}
+      {walkthroughMode && <LevelWatch walk={walk} pose={pose} onLevel={setWalkLevel} />}
+      {walkthroughMode && <MiniMap key={walkLevel} rooms={(levels.find(l => l.level === walkLevel) || levels.find(l => l.level >= 1) || levels[0])?.elements.filter(e => e.type === 'room') || []}
+        pose={pose} floorName={levels.length > 1 ? (walkLevel === -1 ? 'Basement' : walkLevel === 1 ? 'Ground floor' : `Floor ${walkLevel}`) : ''} />}
       {!walkthroughMode && (
         <button onClick={() => setShowLabels(v => !v)}
           className={`absolute bottom-20 left-4 z-20 rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-md ${showLabels ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100' : 'border-zinc-800 bg-zinc-950/70 text-zinc-500'}`}>

@@ -407,3 +407,35 @@ class FurnishTest(unittest.TestCase):
         self.assertEqual(self.pa.guess_kind("Master Bed Room"), "master_bedroom")
         self.assertEqual(self.pa.guess_kind("Kids Room"), "bedroom")
         self.assertIsNone(self.pa.guess_kind("Room 7"))
+
+
+class BasementStairTest(unittest.TestCase):
+    """The stair from the basement comes up indoors, inside one room, clear of walls, doors, other
+    stairs and furniture."""
+
+    def test_the_basement_stair_comes_up_out_of_the_way(self):
+        import math
+        import random
+        import basement
+        import plan_actions as pa
+        site = {**(DEMO.get("site") or {}), "plot_m": [20, 30], "setbacks_m": {"front": 9, "rear": 1.5, "side": 1}}
+        for seed in range(12):
+            for cars in (0, 1):
+                els, _, _ = basement.add(demo(), site, cars=cars, uses=("store", "gym"), rng=random.Random(seed))
+                st = next(e for e in els if e["type"] == "stairs" and e.get("arrival") and e.get("floor") == 1)
+                r = basement._stair_box(st)
+                ground = [e for e in els if (e.get("floor") or 1) == 1 and not e.get("basement")]
+                host = [q for q in ground if q["type"] == "room" and pa.rbox(q)[0] - 2 <= r[0] and pa.rbox(q)[2] + 2 >= r[2]
+                        and pa.rbox(q)[1] - 2 <= r[1] and pa.rbox(q)[3] + 2 >= r[3]]
+                self.assertTrue(host and host[0]["kind"] not in ("patio", "balcony", "terrace"), f"seed {seed}: not inside one room")
+                for e in ground:
+                    if e["type"] == "wall":
+                        a = math.radians(e.get("angle") or 0)
+                        x1, y1 = e["left"] + e["width"] * math.cos(a), e["top"] + e["width"] * math.sin(a)
+                        through = (min(e["left"], x1) < r[2] - 3 and max(e["left"], x1) > r[0] + 3
+                                   and min(e["top"], y1) < r[3] - 3 and max(e["top"], y1) > r[1] + 3)
+                        self.assertFalse(through, f"seed {seed}: a wall through the stair opening")
+                    if e["type"] == "stairs" and not e.get("arrival"):
+                        self.assertFalse(pa.boxes_clash(basement._stair_box(e), r, 2), f"seed {seed}: on the main stair")
+                    if pa.is_furniture(e) and e["type"] != "furniture_rug":
+                        self.assertFalse(pa.boxes_clash(pa.fbox(e), r, 2), f"seed {seed}: {e['type']} in the opening")

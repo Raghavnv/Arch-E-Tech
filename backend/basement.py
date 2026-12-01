@@ -174,6 +174,62 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
             if x0 <= cx <= x1 and y0 <= cy <= y1:
                 return e
         return None
+    # where the flight comes up on the ground floor must not cut a wall, land in a door's swing, sit on
+    # other stairs or straddle two rooms; furniture in the way counts against a spot (and is moved after)
+    g_all = [e for e in elements if (e.get("floor") or 1) == 1 and not e.get("basement")]
+    g_rooms = [e for e in g_all if e.get("type") == "room"]
+
+    def plan_rect(st):
+        """The stair's footprint on the real plan, [x0, y0, x1, y1], plus its run axis ('h' or 'v')."""
+        q = copy.deepcopy(st)
+        rotate([q], k)
+        a = math.radians(q.get("angle") or 0)
+        L, W = q["width"], q["height"]
+        x1, y1 = q["left"] + L * math.cos(a), q["top"] + L * math.sin(a)
+        if abs(math.sin(a)) > 0.5:
+            return [q["left"] - W / 2, min(q["top"], y1), q["left"] + W / 2, max(q["top"], y1)], "v"
+        return [min(q["left"], x1), q["top"] - W / 2, max(q["left"], x1), q["top"] + W / 2], "h"
+
+    def overlap(a, b, tol=1.0):
+        return min(a[2], b[2]) - max(a[0], b[0]) > tol and min(a[3], b[3]) - max(a[1], b[1]) > tol
+
+    def line_box(e):
+        a = math.radians(e.get("angle") or 0)
+        x1, y1 = e["left"] + e["width"] * math.cos(a), e["top"] + e["width"] * math.sin(a)
+        t = 2                                              # a line has no thickness: give it a little
+        return [min(e["left"], x1) - t, min(e["top"], y1) - t, max(e["left"], x1) + t, max(e["top"], y1) + t]
+
+    def stair_clash(st):
+        r, axis = plan_rect(st)
+        pen = 0.0
+        land = ([r[0] - 0.9 * U, r[1], r[2] + 0.9 * U, r[3]] if axis == "h" else [r[0], r[1] - 0.9 * U, r[2], r[3] + 0.9 * U])
+        inner = [r[0] + 3, r[1] + 3, r[2] - 3, r[3] - 3]
+        for e in g_all:
+            t = e.get("type")
+            if t == "wall" and overlap(line_box(e), inner, 0):
+                pen += 12                                  # a wall through the opening upstairs
+            elif t == "wall" and overlap(line_box(e), land, 0) and not overlap(line_box(e), r, 0):
+                pen += 3                                   # a wall across the top or foot of the flight
+            elif t == "door":
+                b, L = line_box(e), e["width"]
+                horiz_ = abs(math.sin(math.radians(e.get("angle") or 0))) < 0.5
+                sw = [b[0], b[1] - L, b[2], b[3] + L] if horiz_ else [b[0] - L, b[1], b[2] + L, b[3]]   # its swing, either side
+                if overlap(sw, r, 2):
+                    pen += 8
+            elif t == "stairs" and overlap(list(_stair_box(e)), [r[0] - 0.3 * U, r[1] - 0.3 * U, r[2] + 0.3 * U, r[3] + 0.3 * U], 2):
+                pen += 12
+            elif t and t.startswith("furniture_") and t != "furniture_rug":
+                import plan_actions
+                if overlap(list(plan_actions.fbox(e)), r, 2):
+                    pen += 2.5
+        cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+        host = next((q for q in g_rooms if _rbox(q)[0] <= cx <= _rbox(q)[2] and _rbox(q)[1] <= cy <= _rbox(q)[3]), None)
+        if host is None or host.get("kind") in OPEN_AIR:
+            pen += 30                                      # it would come up outdoors, or outside the house
+        elif not (_rbox(host)[0] - 2 <= r[0] and _rbox(host)[2] + 2 >= r[2] and _rbox(host)[1] - 2 <= r[1] and _rbox(host)[3] + 2 >= r[3]):
+            pen += 4                                       # it should come up inside one room
+        return pen
+
     cands = []
     for reg in regs:
         tag, _, _, x0, y0, x1, y1 = reg
@@ -184,23 +240,28 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
             sw, sd = (STAIR_LONG, STAIR_SHORT) if along else (STAIR_SHORT, STAIR_LONG)
             if w < sw or d < sd:
                 continue
-            for yy in [y0 + i * 0.5 * U for i in range(int((d - sd) / 0.5) + 1)]:
-                cx, cy = (x0 + x1) / 2, yy + sd * U / 2
+            xs_ = [x0 + sw * U / 2 + i * 0.5 * U for i in range(int((w - sw) / 0.5) + 1)] or [(x0 + x1) / 2]
+            for yy, cx in [(y_, x_) for y_ in [y0 + i * 0.5 * U for i in range(int((d - sd) / 0.5) + 1)] for x_ in xs_]:
+                cy = yy + sd * U / 2
                 over = above(m(cx), cy)
                 kind = over.get("kind") if over else None
                 score = (3 if kind in GOOD_ABOVE else -4 if kind in BAD_ABOVE else 0) + rng.random() * 0.8
                 score += 1.5 if tag == "lobby" else 0                              # rooms stay whole
                 score -= 0.3 * min(abs(yy - y0), abs(y1 - yy - sd * U)) / U
-                cands.append((score, reg, yy, yy + sd * U, along, over))
+                if along:
+                    fx_ = cx - multi_floor.STAIR_L / 2
+                    tf = {"left": fx_, "top": cy, "angle": 0} if right else {"left": m(fx_), "top": cy, "angle": 180}
+                else:
+                    tf = {"left": m(cx), "top": cy - multi_floor.STAIR_L / 2, "angle": 90}
+                clash = stair_clash({"type": "stairs", "width": multi_floor.STAIR_L, "height": multi_floor.STAIR_W, **tf})
+                cands.append((score - clash, reg, yy, yy + sd * U, along, over, tf, clash, (cx - sw * U / 2, cx + sw * U / 2)))
     if not cands:
         raise ValueError("The house is too small for a basement stair (a 1.6 × 3.8 m hall).")
-    _, s_reg, s_y0, s_y1, s_along, s_over = max(cands, key=lambda c: c[0])
+    _, s_reg, s_y0, s_y1, s_along, s_over, fl, s_clash, (hall_x0, hall_x1) = max(cands, key=lambda c: c[0])
     s_x0, s_x1 = s_reg[3], s_reg[5]
-    if s_along:
-        fx = (s_x0 + s_x1) / 2 - multi_floor.STAIR_L / 2
-        fl = {"left": fx, "top": (s_y0 + s_y1) / 2, "angle": 0} if right else {"left": m(fx), "top": (s_y0 + s_y1) / 2, "angle": 180}
-    else:
-        fl = {"left": m((s_x0 + s_x1) / 2), "top": (s_y0 + s_y1) / 2 - multi_floor.STAIR_L / 2, "angle": 90}
+    if s_clash >= 8:
+        notes.append(f"The stair from the basement comes up in the {(s_over or {}).get('name', 'house').lower()}, close to a door "
+                     "or other stairs; check it, or move it with the plan tools.")
     stair = {"id": _id("stairs"), "type": "stairs", "width": multi_floor.STAIR_L, "height": multi_floor.STAIR_W, **fl}
     out_b.append(stair)
     out_g.append({**stair, "id": _id("stairs"), "arrival": True})
@@ -357,4 +418,39 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
     report = {"access": access, "slope": slope, "bays": bays, "cars": cars, "area_m2": round(area, 1),
               "depth_m": DROP, "rooms": made, "stair_under": over, "checks": checks, "cost_inr": round(cost, -4),
               "ramp_m": round(DROP * slope, 1) if slope else None}
-    return elements + new, report, notes
+    return _clear_stair_landing(elements, new), report, notes
+
+
+def _stair_box(e):
+    """A flight's footprint: it runs `width` along its angle from (left, top), `height` across, centred."""
+    a = math.radians(e.get("angle") or 0)
+    L, W = e["width"], e["height"]
+    x1, y1 = e["left"] + L * math.cos(a), e["top"] + L * math.sin(a)
+    if abs(math.sin(a)) > 0.5:
+        return e["left"] - W / 2, min(e["top"], y1), e["left"] + W / 2, max(e["top"], y1)
+    return min(e["left"], x1), e["top"] - W / 2, max(e["left"], x1), e["top"] + W / 2
+
+
+def _clear_stair_landing(elements, new):
+    """Furniture upstairs that the basement stair now comes up through is moved elsewhere in its room
+    (or left out when the room has no space), so nothing stands in the opening."""
+    import plan_actions as pa
+    arrival = [e for e in new if e.get("type") == "stairs" and e.get("arrival")]
+    if not arrival:
+        return elements + new
+    plan = pa.Plan(elements + new)
+    for st in arrival:
+        sb = _stair_box(st)
+        sb = (sb[0] - 0.3 * U, sb[1] - 0.3 * U, sb[2] + 0.3 * U, sb[3] + 0.3 * U)
+        hit = [e for e in plan.els if (e.get("floor") or 1) == 1 and pa.is_furniture(e) and e["type"] != "furniture_rug"
+               and pa.boxes_clash(pa.fbox(e), sb, 1)]
+        for e in hit:
+            cx, cy = (pa.fbox(e)[0] + pa.fbox(e)[2]) / 2, (pa.fbox(e)[1] + pa.fbox(e)[3]) / 2
+            room = next((r for r in plan.rooms(1) if pa.rbox(r)[0] <= cx <= pa.rbox(r)[2] and pa.rbox(r)[1] <= cy <= pa.rbox(r)[3]), None)
+            plan.remove([e])
+            if room:
+                try:
+                    plan.place(room, e["type"])
+                except pa.ActionError:
+                    pass
+    return plan.els

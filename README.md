@@ -171,6 +171,11 @@ Beds, sofas, armchairs, coffee tables, TV units, wardrobes, sideboards, bookshel
 - **Project notes:** Plan & build → Project notes, saved as you type and shown on the Overview's title card.
 - **Welcome back:** a project reopens on the floor, 2D / 3D view, roof and floors setting, and plan pan and zoom it was left on.
 
+### Walkthrough of the whole house
+First-Person Walkthrough walks every floor at once: climb the stairs to the floors above, go down to the basement, and walk down the car ramp from the drive. Stairs reach the floor above step for step; rails along each flight keep you on it, with the foot and the head left open so you can step on and off. Windows are solid (only doorways let you through), and movement is checked in short steps so a slow frame can't carry you through a wall. The minimap shows the floor you are on. Without a captured mouse (a trackpad, or a browser that refuses), drag to look.
+
+**Basement stairs** come up indoors and inside one room, never across a wall, in a door's swing, on top of the main stair or outdoors; furniture still in the way is moved elsewhere in its room. A basement with parking is reached by an open ramp beside the house, with retaining walls, anti-skid ribs and a garage door at the bottom, visible from outside.
+
 ### Walls, floors, ceilings and lights
 In the 3D view the finishes panel has three tabs:
 - **Walls**: 30 paint colours in five families plus any colour; wood panelling (oak, walnut, teak, whitewashed pine, reclaimed, smoked oak); 7 wallpapers (botanical, geometric, pinstripe, damask, art deco, palm, grasscloth); stone cladding (stacked stone, whitewashed brick, marble slab); stone, tile and plaster. A click paints the side of the wall you clicked; "Walls of one room" paints only the side facing that room and only along it, so an accent wall stops at the corner; "Every wall" does both sides.
