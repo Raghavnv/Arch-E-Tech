@@ -439,3 +439,32 @@ class BasementStairTest(unittest.TestCase):
                         self.assertFalse(pa.boxes_clash(basement._stair_box(e), r, 2), f"seed {seed}: on the main stair")
                     if pa.is_furniture(e) and e["type"] != "furniture_rug":
                         self.assertFalse(pa.boxes_clash(pa.fbox(e), r, 2), f"seed {seed}: {e['type']} in the opening")
+
+
+class PromptTest(unittest.TestCase):
+    """The plan gives what the brief asked for: rooms by name, the bedroom split, where outdoor spaces go."""
+
+    def test_rooms_the_brief_names(self):
+        import floorplan_builder as fb
+        names = [r.name for r in fb.build_program([], None, "3 bhk 1600 sq ft with a kids bedroom, a guest bedroom and a pooja room")]
+        self.assertIn("Kids Bedroom", names)
+        self.assertIn("Guest Bedroom", names)
+        self.assertIn("Pooja Room", names)
+
+    def test_a_small_brief_stays_small(self):
+        import floorplan_builder as fb
+        rooms = fb.build_program([], None, "small 2 bedroom house 800 sq ft")
+        self.assertLess(sum(r.area for r in rooms), 800 * 0.0929 * 1.02)
+        self.assertTrue(all(r.area >= 3.5 for r in rooms))
+
+    def test_bedroom_split_from_the_brief(self):
+        import multi_floor
+        self.assertEqual(multi_floor.asked_split("4 bhk two floors, 3 bedrooms upstairs and 1 downstairs", 4, 2), [1, 3])
+        self.assertEqual(multi_floor.asked_split("3 bhk duplex, 2-1 split", 3, 2), [2, 1])
+        self.assertIsNone(multi_floor.asked_split("3 bhk duplex", 3, 2))
+
+    def test_outdoor_wishes(self):
+        import plan_actions as pa
+        w = pa.outdoor_wishes("two floors, two balconies, a balcony off the master bedroom and a front patio")
+        self.assertEqual((w["balconies"], w["balcony_off"], w["patio_side"]), (2, "master_bedroom", "front"))
+        self.assertTrue(pa.outdoor_wishes("single storey with a courtyard")["courtyard"])

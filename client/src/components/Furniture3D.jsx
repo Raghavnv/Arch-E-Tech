@@ -177,7 +177,7 @@ function Vanity({ w, d }) {
   );
 }
 
-function Kitchen({ w, d }) {
+function Kitchen({ w, d, fittings = 'both' }) {
   const fronts = useSurface('paint', '#e9e4dc');
   const granite = useSharedPBR('granite_tile', 2, 1);
   const top = granite ? { ...granite, color: '#ffffff', roughness: 0.8, envMapIntensity: 1 } : { color: '#44403c', roughness: 0.25 };
@@ -197,14 +197,18 @@ function Kitchen({ w, d }) {
         <mesh key={`h${i}`} position={[-run / 2 + (run / doors) * (i + 0.5), 0.8, deep / 2 + 0.015]} castShadow><boxGeometry args={[0.16, 0.012, 0.02]} /><meshStandardMaterial {...steel} /></mesh>
       ))}
       <Block size={[run * 1.01, 0.04, deep * 1.03]} at={[0, 0.88, 0]} r={0.006} mat={top} />
-      {/* sink (a steel rim round a basin) and hob */}
-      <Block size={[Math.min(0.7, run * 0.25), 0.01, deep * 0.6]} at={[run * 0.22, 0.903, 0]} r={0.004} mat={steel} cast={false} />
-      <Block size={[Math.min(0.6, run * 0.21), 0.012, deep * 0.48]} at={[run * 0.22, 0.906, 0]} r={0.03} mat={{ color: '#5d6066', roughness: 0.35, metalness: 0.9 }} cast={false} />
-      <Block size={[Math.min(0.75, run * 0.27), 0.012, deep * 0.62]} at={[-run * 0.22, 0.905, 0]} r={0.004} mat={{ color: '#111214', roughness: 0.08, envMapIntensity: 1.2 }} cast={false} />
-      {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z], i) => (
-        <mesh key={`b${i}`} position={[-run * 0.22 + x * Math.min(0.17, run * 0.06), 0.915, z * deep * 0.15]}><torusGeometry args={[0.055, 0.008, 6, 20]} /><meshStandardMaterial color="#3a3a3a" roughness={0.4} /></mesh>
-      ))}
-      <mesh position={[run * 0.22, 1.05, -deep * 0.38]} castShadow><cylinderGeometry args={[0.014, 0.016, 0.3, 10]} /><meshStandardMaterial {...steel} /></mesh>
+      {/* one kitchen has one sink and one hob: a second run or an island is plain worktop */}
+      {(fittings === 'both' || fittings === 'sink') && <>
+        <Block size={[Math.min(0.7, run * 0.25), 0.01, deep * 0.6]} at={[run * 0.22, 0.903, 0]} r={0.004} mat={steel} cast={false} />
+        <Block size={[Math.min(0.6, run * 0.21), 0.012, deep * 0.48]} at={[run * 0.22, 0.906, 0]} r={0.03} mat={{ color: '#5d6066', roughness: 0.35, metalness: 0.9 }} cast={false} />
+        <mesh position={[run * 0.22, 1.05, -deep * 0.38]} castShadow><cylinderGeometry args={[0.014, 0.016, 0.3, 10]} /><meshStandardMaterial {...steel} /></mesh>
+      </>}
+      {(fittings === 'both' || fittings === 'hob') && <>
+        <Block size={[Math.min(0.75, run * 0.27), 0.012, deep * 0.62]} at={[-run * 0.22, 0.905, 0]} r={0.004} mat={{ color: '#111214', roughness: 0.08, envMapIntensity: 1.2 }} cast={false} />
+        {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z], i) => (
+          <mesh key={`b${i}`} position={[-run * 0.22 + x * Math.min(0.17, run * 0.06), 0.915, z * deep * 0.15]}><torusGeometry args={[0.055, 0.008, 6, 20]} /><meshStandardMaterial color="#3a3a3a" roughness={0.4} /></mesh>
+        ))}
+      </>}
     </group>
   );
 }
@@ -230,7 +234,7 @@ const BUILTIN = { furniture_bed: Bed, furniture_sofa: Sofa, furniture_table: Tab
   furniture_bathtub: Bathtub, furniture_vanity: Vanity, furniture_kitchen: Kitchen, furniture_plant: Plant };
 
 /** A placed built-in piece (one of the seven originals), or null for any other type. */
-export function BuiltinFurniture({ el }) {
+export function BuiltinFurniture({ el, fittings }) {
   const Piece = BUILTIN[el.type];
   if (!Piece) return null;
   const w = (el.width || 80) * 0.05, d = (el.height || 50) * 0.05;
@@ -239,7 +243,7 @@ export function BuiltinFurniture({ el }) {
   const cz = (el.top || 0) * 0.05 + (w / 2) * Math.sin(rad);
   return (
     <group position={[cx, 0, cz]} rotation={[0, -rad, 0]}>
-      <Piece w={w} d={d} />
+      <Piece w={w} d={d} fittings={fittings} />
     </group>
   );
 }

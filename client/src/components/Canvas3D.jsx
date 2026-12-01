@@ -15,6 +15,7 @@ import { panelLayout, PANEL_SIZE } from '../utils/solar';
 import Garden3D from './Garden3D';
 import { BuiltinFurniture, CatalogPiece } from './Furniture3D';
 import { DetailedFurniture, DETAILED_TYPES } from './FurnitureModels';
+import { kitchenFittings } from '../utils/kitchenFittings';
 import StillRender from './StillRender';
 const BUILTIN_TYPES = { furniture_bed: 1, furniture_sofa: 1, furniture_table: 1, furniture_armchair: 1, furniture_bathtub: 1, furniture_vanity: 1, furniture_kitchen: 1, furniture_plant: 1 };
 import { EffectComposer, N8AO, Bloom, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -690,12 +691,12 @@ function CatalogFurniture({ el, item }) {
   );
 }
 
-function ProceduralFurniture({ el, roomSeed }) {
+function ProceduralFurniture({ el, roomSeed, fittings }) {
   const catalogue = catalogItem(el?.type);
   // the detailed pieces (rounded, cushioned, real wood and fabric); the plain ones below on Fast
   const fast = useContext(QualityContext) === 'fast';
   if (!fast && DETAILED_TYPES.has(el?.type)) return <DetailedFurniture el={el} item={catalogue} roomSeed={roomSeed} />;
-  if (!fast && el?.type in BUILTIN_TYPES) return <BuiltinFurniture el={el} />;
+  if (!fast && el?.type in BUILTIN_TYPES) return <BuiltinFurniture el={el} fittings={fittings} />;
   if (catalogue && !catalogue.builtin) return fast ? <CatalogFurniture el={el} item={catalogue} /> : <CatalogPiece el={el} item={catalogue} />;
   const w = (el?.width || 80) * 0.05;
   const d = (el?.height || 50) * 0.05;
@@ -1236,6 +1237,11 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
     }
     return out;
   }, [furniture, rooms]);
+  // one sink and one hob per kitchen (utils/kitchenFittings)
+  const counterFittings = useMemo(() => {
+    const byId = kitchenFittings(elements);
+    return new Map(furniture.filter(f => byId.has(f.id)).map(f => [f, byId.get(f.id)]));
+  }, [elements, furniture]);
   // the slab above this storey is cut where the stairs from here come up
   const holesAbove = useMemo(() => stairs.map(stairRect), [stairs]);
   const holesHere = useMemo(() => stairHoles.filter(s => s.arrival).map(stairRect), [stairHoles]);
@@ -1248,9 +1254,9 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       {rooms.filter(r => r.kind === 'ramp').map((r, i) => <CarRamp key={r.id || i} room={r} />)}
       {rooms.filter(r => r.kind === 'carlift').map((r, i) => <CarLift key={r.id || i} room={r} />)}
       {wallData.map(wall => <ArchitecturalWall key={wall.id} wall={wall} onPaint={onPaint} rooms={roomRects} />)}
-      <Skirting rooms={rooms} doors={elements.filter(e => e && e.type === 'door')} />
+      <Skirting rooms={rooms} doors={elements.filter(e => e && e.type === 'door')} walls={elements.filter(e => e && e.type === 'wall')} />
       {standaloneOpenings.map((op, i) => <StandaloneOpening key={op.id || i} el={op} />)}
-      {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} roomSeed={roomOfPiece.get(item)} />)}
+      {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} roomSeed={roomOfPiece.get(item)} fittings={counterFittings.get(item)} />)}
       {stairs.map((item, i) => <ProceduralStairs key={item.id || i} el={item} />)}
       {railings.map((item, i) => <ProceduralRailing key={item.id || i} el={item} />)}
       {/* lower storeys always have a ceiling (the next floor's slab); the top one when the roof is on */}
@@ -2146,7 +2152,7 @@ function DoorLeafMaterial() {
 }
 
 /** Skirting boards round every room's walls, broken at the doorways: the detail that makes a room read as built. */
-function Skirting({ rooms, doors }) {
+function Skirting({ rooms, doors, walls = [] }) {
   const pieces = useMemo(() => {
     const out = [];
     const H = 0.1, T = 0.015, inset = 0.2 + T / 2;             // walls are 0.4 m: their face is 0.2 m off the line
@@ -2162,8 +2168,15 @@ function Skirting({ rooms, doors }) {
         { h: true, c: q.z, lo: q.x, hi: q.x + q.w, n: 1 }, { h: true, c: q.z + q.d, lo: q.x, hi: q.x + q.w, n: -1 },
         { h: false, c: q.x, lo: q.z, hi: q.z + q.d, n: 1 }, { h: false, c: q.x + q.w, lo: q.z, hi: q.z + q.d, n: -1 },
       ];
+      // a skirting runs only where there is a wall: an open-plan edge (living into dining) has none
+      const lines = walls.map(w => {
+        const a = ((w.angle || 0) * Math.PI) / 180, L = (w.width || 0) * SCALE;
+        const x0 = (w.left || 0) * SCALE, z0 = (w.top || 0) * SCALE, x1 = x0 + L * Math.cos(a), z1 = z0 + L * Math.sin(a);
+        return Math.abs(Math.sin(a)) < 0.5 ? { h: true, c: z0, lo: Math.min(x0, x1), hi: Math.max(x0, x1) } : { h: false, c: x0, lo: Math.min(z0, z1), hi: Math.max(z0, z1) };
+      });
       sides.forEach(sd => {
-        const lo0 = sd.lo + inset, hi0 = sd.hi - inset;
+        const runs = lines.filter(l => l.h === sd.h && Math.abs(l.c - sd.c) < 0.25).map(l => [Math.max(sd.lo + inset, l.lo), Math.min(sd.hi - inset, l.hi)]).filter(([a, b]) => b - a > 0.1);
+        runs.forEach(([lo0, hi0]) => {
         const cuts = gaps.filter(g => (sd.h ? Math.abs((g.z0 + g.z1) / 2 - sd.c) < 0.3 && g.x1 - g.x0 > 0.2 : Math.abs((g.x0 + g.x1) / 2 - sd.c) < 0.3 && g.z1 - g.z0 > 0.2))
           .map(g => (sd.h ? [g.x0 - 0.05, g.x1 + 0.05] : [g.z0 - 0.05, g.z1 + 0.05])).sort((a, b) => a[0] - b[0]);
         let at = lo0;
@@ -2175,10 +2188,11 @@ function Skirting({ rooms, doors }) {
           }
           at = Math.max(at, b);
         }
+        });
       });
     });
     return out;
-  }, [rooms, doors]);
+  }, [rooms, doors, walls]);
   return pieces.map((p, i) => (
     <mesh key={i} position={[p.x, 0.05 + 0.025, p.z]} receiveShadow>
       <boxGeometry args={[p.w, 0.1, p.d]} />

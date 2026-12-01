@@ -61,6 +61,8 @@ KIND_SPEC = {
     "bathroom":       ("Bathroom",      4.2, 6.5, 10, 2.4, "private"),
     "closet":         ("Walk-in Closet",  3,  5,  9, 1.5, "private"),   # never in a program: carved off a master
 }
+# the National Building Code's smallest rooms (m2), which a small brief may come down to
+NBC_MIN = {"living": 9.5, "dining": 7.0, "kitchen": 5.0, "master_bedroom": 12.0, "bedroom": 9.5, "study": 9.5, "utility": 3.0, "lounge": 9.5}
 CLOSET_ALLOWANCE = 6.0      # m2 added to a master with an ensuite, given back as its walk-in closet
 MASTER_MIN_AFTER = 15.5     # m2 a master keeps once its closet is carved off
 PUB_ORDER = {"living": 0, "dining": 1, "kitchen": 2, "utility": 3}
@@ -82,6 +84,7 @@ class Room:
     area: float
     row: str = "public"
     ensuite: bool = False
+    no_closet: bool = False          # a small brief: the master keeps its whole area, no walk-in closet
     x0: int = 0
     y0: int = 0
     x1: int = 0
@@ -107,7 +110,7 @@ def parse_prompt(prompt: str) -> dict:
     out = {"bedrooms": None, "bathrooms": None, "area_sqm": None,
            "study": False, "dining": False, "utility": False, "studio": False,
            "open_kitchen": None, "kids": None, "guest_bedroom": False, "powder": 0,
-           "extra_bath": False, "common_bath": False, "plot_m": None, "facing": None, "vastu": False}
+           "extra_bath": False, "common_bath": False, "plot_m": None, "facing": None, "vastu": False, "pooja": False}
 
     # "3 bed", "3-bed", "3 bedrooms", "3BHK", "3 BR", "3bd": all mean three bedrooms, master included
     m = re.search(r"\b" + _NUM + r"\s*[- ]?\s*(?:bhk|bed\s*rooms?\b|beds?\b|brs?\b|bds?\b)", t)
@@ -141,7 +144,7 @@ def parse_prompt(prompt: str) -> dict:
         or re.search(r"(?:bed\s*)?rooms?\s+for\s+(?:my\s+|our\s+|the\s+)?" + _NUM + r"\s+(?:kids|children|sons|daughters)", t)
     if m:
         out["kids"] = _to_int(m.group(1))
-    elif re.search(r"\b(?:a|one)\s+(?:kids?'?s?|child'?s?|children'?s?)\s*(?:bed\s*)?room", t):
+    elif re.search(r"\b(?:kids?'?s?|child'?s?|children'?s?)\s*(?:bed\s*)?room", t):
         out["kids"] = 1
     out["guest_bedroom"] = bool(re.search(r"\bguest\s*(?:bed\s*)?room\b", t))
 
@@ -164,6 +167,7 @@ def parse_prompt(prompt: str) -> dict:
         out["facing"] = (m.group(1) or m.group(2))[0].upper()
     out["vastu"] = bool(re.search(r"\bvaa?stu\b", t))
 
+    out["pooja"] = bool(re.search(r"\b(pooja|puja|prayer|mandir|temple)\s*(?:room|area|corner|space)?\b", t))
     out["study"] = bool(re.search(r"\b(study|office|library)\b", t))
     out["dining"] = bool(re.search(r"\bdining\b", t))
     out["utility"] = bool(re.search(r"\b(utility|laundry)\b", t))
@@ -241,6 +245,7 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
     for _ in range(powders):
         wanted.append(("bathroom", 3.6))    # a powder room: a small WC and basin near the living area
 
+    tight = False
     target = p["area_sqm"] or (llm_total_sqm if llm_total_sqm and llm_total_sqm > 0 else None)
     if max_sqm:
         # the plot only caps the size: a small plot shrinks the rooms, a big one doesn't inflate them
@@ -253,26 +258,50 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
                     for kind, a in wanted]
         fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if kind == "bathroom")
         base = sum(a for kind, a in wanted if kind != "bathroom")
-        # the area people quote is what they will see added up: the rooms, not the walls
-        s = _clamp((target * 0.97 - fixed) / base, 0.55, 2.6)
+        # the area people quote is what they will see added up: the rooms (and the passage), not the walls
+        circulation = 0.06 if beds >= 2 else 0.0
+        natural = sum(baths_m2) + (CLOSET_ALLOWANCE if baths >= 2 or beds <= 1 else 0)
+        tight = target * (0.97 - circulation) < natural * 0.95
+        if tight:
+            # a small brief: bathrooms and rooms go down towards the building-code minimums instead of
+            # the house coming out a fifth bigger than asked
+            baths_m2 = [_clamp(b * 0.75, 3.6, b) if kind == "bathroom" else b for (kind, _), b in zip(wanted, baths_m2)]
+            fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if kind == "bathroom")
+        s = _clamp((target * (0.97 - circulation) - fixed) / base, 0.45, 3.2)
         scaled = []
         for (kind, a), b in zip(wanted, baths_m2):
             lo, _, hi = KIND_SPEC[kind][1:4]
-            scaled.append((kind, b if kind == "bathroom" else _clamp(a * s, lo * 0.9, hi * 1.25)))
+            floor_ = max(NBC_MIN.get(kind, lo * 0.7), lo * (0.7 if tight else 0.9))
+            scaled.append((kind, b if kind == "bathroom" else _clamp(a * s, floor_, hi * (1.25 if s < 1.4 else 1.7))))
         wanted = scaled
 
+    if p["pooja"]:
+        wanted.append(("pooja", 3.6))       # a pooja room, kept its size: a utility-sized room with a mandir
     rooms: list[Room] = []
     bed_i = 0
     bath_i = 0
     ensuite_for_master = baths >= 2 or beds <= 1
+    closet_room = ensuite_for_master and not (target and tight)
+    kids_left, guest_left = (p["kids"] or 0), int(p["guest_bedroom"])
     for kind, area in wanted:
+        if kind == "pooja":
+            rooms.append(Room(id=f"r{len(rooms)}", kind="utility", name="Pooja Room", area=float(area), row="public"))
+            continue
         label = KIND_SPEC[kind][0]
         row = KIND_SPEC[kind][5]
         name = label
         ensuite = False
         if kind == "bedroom":
             bed_i += 1
-            name = f"Bedroom {bed_i + 1}"
+            # what the brief called them: the kids' rooms, the guest room
+            if kids_left:
+                name = "Kids Bedroom" if (p["kids"] or 0) == 1 else f"Kids Bedroom {p['kids'] - kids_left + 1}"
+                kids_left -= 1
+            elif guest_left:
+                name, guest_left = "Guest Bedroom", 0
+            else:
+                name = f"Bedroom {bed_i + 1}"
+
         elif kind == "master_bedroom":
             name = "Master Bedroom" if beds > 1 else "Bedroom"
         elif kind == "bathroom":
@@ -288,10 +317,12 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
             area = min(KIND_SPEC["bathroom"][3], area * 1.25)      # the master's own bath is the big one
         rooms.append(Room(id=f"r{len(rooms)}", kind=kind, name=name, area=float(area),
                           row=row, ensuite=ensuite))
-    if ensuite_for_master:
-        for r in rooms:
-            if r.kind == "master_bedroom":
+    for r in rooms:
+        if r.kind == "master_bedroom":
+            if closet_room:
                 r.area += CLOSET_ALLOWANCE                          # room for the walk-in closet
+            else:
+                r.no_closet = True
     return rooms
 
 
@@ -742,7 +773,7 @@ class Layout:
         Skipped when the master would get too small or would lose its own door to the house."""
         master = next((r for r in self.rooms if r.kind == "master_bedroom"), None)
         bath = next((r for r in self.rooms if r.kind == "bathroom" and r.ensuite), None)
-        if not master or not bath or any(r.kind == "closet" for r in self.rooms):
+        if not master or not bath or master.no_closet or any(r.kind == "closet" for r in self.rooms):
             return None
         sb = _shared_boundary(master, bath)
         if not sb or (sb[3] - sb[2]) < DOOR_W + 2 * MARGIN:

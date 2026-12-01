@@ -218,3 +218,15 @@ test('furniture needs room to be used: a wardrobe that faces a bed, a bed boxed 
   // the demo house as built: every piece can be used
   assert.deepEqual(clearanceProblems(els()).filter(x => x.type === 'furniture_bed'), []);
 });
+
+test('one sink and one hob per kitchen: the longest counter has them, other runs and islands are plain', async () => {
+  const { kitchenFittings } = await import('../src/utils/kitchenFittings.js');
+  const room = { id: 'k', type: 'room', kind: 'kitchen', left: 0, top: 50, width: 100, height: 100 };
+  const run = { id: 'a', type: 'furniture_kitchen', left: 5, top: 10, width: 56, height: 13, angle: 0 };
+  const ell = { id: 'b', type: 'furniture_kitchen', left: 90, top: 20, width: 34, height: 13, angle: 90 };
+  const island = { id: 'c', type: 'furniture_kitchen', left: 30, top: 60, width: 36, height: 16, angle: 0 };
+  const f = kitchenFittings([room, run, ell, island]);
+  assert.deepEqual([f.get('a'), f.get('b'), f.get('c')], ['both', 'none', 'none']);
+  const g = kitchenFittings([room, run, { id: 's', type: 'furniture_sink_unit', left: 40, top: 80, width: 18, height: 12, angle: 0 }]);
+  assert.equal(g.get('a'), 'hob');
+});

@@ -383,7 +383,7 @@ function drawVanity(ctx, w, d) {
   circle(ctx, 0, -d * 0.28, 1, '#52525b');                                 // tap
 }
 
-function drawKitchen(ctx, w, d) {
+function drawKitchen(ctx, w, d, o = {}) {
   const x = -w / 2, y = -d / 2;
   box(ctx, x, y, w, d, 1, '#6b625c', OUT, 1);
   box(ctx, x + 1, y + 1, w - 2, d - 2, 1, '#bdb6af', null);                // worktop
@@ -395,13 +395,18 @@ function drawKitchen(ctx, w, d) {
   const [sx, sy] = at(sinkAt);
   const sw = long ? Math.min(len * 0.26, 18) : d - 5;
   const sh = long ? d - 5 : Math.min(len * 0.26, 18);
-  box(ctx, sx - sw / 2, sy - sh / 2, sw, sh, 1.5, '#e5e7eb', '#8b9099', 0.9);   // sink
-  circle(ctx, sx, sy, 1, '#6b7280');
-  const [hx, hy] = at(hobAt);
-  const off = Math.min(Math.min(w, d) * 0.22, 3.4);
-  [[-off, -off], [off, -off], [-off, off], [off, off]].forEach(([ox, oy]) => {
-    circle(ctx, hx + ox, hy + oy, Math.min(off * 0.8, 2.4), '#27272a', '#71717a', 0.6);
-  });
+  const fit = o.fittings || 'both';           // one sink and one hob per kitchen (utils/kitchenFittings)
+  if (fit === 'both' || fit === 'sink') {
+    box(ctx, sx - sw / 2, sy - sh / 2, sw, sh, 1.5, '#e5e7eb', '#8b9099', 0.9);   // sink
+    circle(ctx, sx, sy, 1, '#6b7280');
+  }
+  if (fit === 'both' || fit === 'hob') {
+    const [hx, hy] = at(hobAt);
+    const off = Math.min(Math.min(w, d) * 0.22, 3.4);
+    [[-off, -off], [off, -off], [-off, off], [off, off]].forEach(([ox, oy]) => {
+      circle(ctx, hx + ox, hy + oy, Math.min(off * 0.8, 2.4), '#27272a', '#71717a', 0.6);
+    });
+  }
 }
 
 const FURNITURE = {
@@ -456,7 +461,7 @@ export function drawSymbol(type, ctx, w, h, opts = {}) {
         ctx.beginPath(); roundRect(ctx, -w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1, 2); ctx.fill();
         ctx.restore();
       }
-      if (FURNITURE[type]) FURNITURE[type](ctx, w, h);
+      if (FURNITURE[type]) FURNITURE[type](ctx, w, h, opts);
       else drawCatalogPiece(ctx, catalogItem(type), w, h);
     }
   } catch (e) {
@@ -489,6 +494,7 @@ export function installSymbol(rect) {
       hinge: this.hinge ?? 1,
       kind: this.kind,
       slope: this.slope,
+      fittings: this.fittings,
       garage: this.garage,
       flooring: this.flooring,
       name: this.name,

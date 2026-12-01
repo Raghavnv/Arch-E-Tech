@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fabric } from 'fabric';
 import { Ruler, Maximize2, Compass, Layers, Check, X, ShieldAlert } from 'lucide-react';
 import { installSymbol, drawRoomLabel } from '../utils/planSymbols';
+import { kitchenFittings } from '../utils/kitchenFittings';
 import { catalogItem } from '../utils/furnitureCatalog';
 
 /**
@@ -679,6 +680,7 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
     if (!canvas || !elements) return;
 
     const existingObjs = canvas.getObjects().filter(o => !o.isGrid);
+    const fittings = kitchenFittings(elements);          // one sink and one hob per kitchen
 
     // If canvas already has these elements, check for property updates without full redraw
     const sameSet = elements.length === existingObjs.length && elements.every(el => existingObjs.some(o => o.id === el.id));
@@ -700,6 +702,10 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
           if (moved) {
             match.set({ left: el.left, top: el.top, angle: el.angle || 0, width: el.width, height: el.height, scaleX: 1, scaleY: 1 });
             match.setCoords();
+            needsRerender = true;
+          }
+          if (el.type === 'furniture_kitchen' && match.fittings !== fittings.get(el.id)) {
+            match.fittings = fittings.get(el.id);
             needsRerender = true;
           }
           if (el.type === 'room' && (match.name !== el.name || match.kind !== el.kind || match.area !== el.area || match.flooring !== el.flooring)) {
@@ -752,6 +758,7 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
           name: el.name,
           area: el.area,
           flooring: el.flooring,
+          fittings: fittings.get(el.id),
           material: el.material || null,
           isColor: el.isColor || false,
           cornerColor: '#ffffff',

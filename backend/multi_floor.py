@@ -56,6 +56,30 @@ def wants_outdoor(prompt: str, asked: dict | None = None) -> dict:
     return out
 
 
+_W = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "a": 1, "an": 1}
+_N = r"(\d|one|two|three|four|five|a|an)"
+
+
+def asked_split(prompt: str, beds: int, floors: int):
+    """The bedrooms per floor the brief asked for, ground first, or None: "2-1 split", "1 bedroom
+    downstairs", "3 bedrooms upstairs and 1 downstairs", "master on the ground floor"."""
+    t = (prompt or "").lower()
+    num = lambda x: int(x) if x.isdigit() else _W.get(x)
+    m = re.search(r"\b(\d)\s*[-+/]\s*(\d)(?:\s*[-+/]\s*(\d))?\s*(?:split|bedroom split|configuration)", t)
+    if m:
+        parts = [int(g) for g in m.groups() if g]
+        if len(parts) == floors and sum(parts) == beds and min(parts) >= 1:
+            return parts
+    if floors != 2:
+        return None
+    down = re.search(_N + r"\s+(?:bed\s*rooms?|beds?|rooms?)?\s*(?:on the\s+)?(?:downstairs|ground floor|below)", t)
+    up = re.search(_N + r"\s+(?:bed\s*rooms?|beds?|rooms?)?\s*(?:on the\s+)?(?:upstairs|first floor|above|upper floor)", t)
+    g = num(down.group(1)) if down else (beds - num(up.group(1)) if up and num(up.group(1)) is not None else None)
+    if g is not None and 1 <= g <= beds - 1:
+        return [g, beds - g]
+    return None
+
+
 def split_bedrooms(beds: int, floors: int, rng: random.Random) -> list[int]:
     """Bedrooms per floor, ground first. Several sensible splits are possible; one is picked at random
     (3 bedrooms on 2 floors -> 1+2 or 2+1; 4 -> 2+2 or 1+3; ...). Every floor gets at least one."""
@@ -370,6 +394,8 @@ def finish(floor_layouts: list, master_floor: int, balcony) -> tuple[list[dict],
             spare = next((e for e in els if e["type"] == "room" and e["kind"] == "kitchen"), None)
             if spare:
                 spare["kind"], spare["name"] = (("terrace", "Terrace") if balcony == "terrace" else ("balcony", "Balcony")) if balcony else ("study", "Study")
+                if balcony:
+                    spare["inset"] = True              # the stand-in: it may go back to a room for one off the master
                 _furnish_swap(els, spare, balcony)
                 if balcony:
                     _railings_for(els, spare)

@@ -969,6 +969,21 @@ class Plan:
             return 0
         return 0 if ((e.get("angle") or 0) - (sofa.get("angle") or 0)) % 360 == 180 else 200
 
+    def balcony_to_room(self, b):
+        """An inset balcony back into an indoor room (a study): its railings become walls again and it
+        is furnished for its new use."""
+        x0, y0, x1, y1 = rbox(b)
+        for e in self.of(fl(b), "railing"):
+            ax, ay, bx, by = ends(e)
+            on_edge = ((abs(ay - by) < T and (abs(ay - y0) < T or abs(ay - y1) < T) and x0 - T <= min(ax, bx) and max(ax, bx) <= x1 + T)
+                       or (abs(ax - bx) < T and (abs(ax - x0) < T or abs(ax - x1) < T) and y0 - T <= min(ay, by) and max(ay, by) <= y1 + T))
+            if on_edge:
+                e["type"], e["height"] = "wall", 8
+        self.remove(self.furniture_in(b))
+        b["kind"], b["name"] = "study", self._fresh_name("study")
+        b.pop("inset", None)
+        self.furnish(b)
+
     def furnish_all(self, floor=None, refurnish=False):
         """Furniture in every room (of one floor, or all) that has none, each where it belongs.
         Returns {room name: pieces placed}."""
@@ -1400,9 +1415,43 @@ def front_side(plan: Plan):
     return None
 
 
-def add_outdoor_spaces(elements: list[dict], wants: dict, rng: random.Random) -> tuple[list[dict], list[str]]:
-    """Patio, balconies and a terrace for a freshly generated house, where the owner asked for them."""
+_COUNT = {"two": 2, "three": 3, "four": 4, "2": 2, "3": 3, "4": 4}
+
+
+def outdoor_wishes(prompt: str) -> dict:
+    """What the brief says about where outdoor spaces go and how many: {"balconies": n or None,
+    "balcony_off": room kind or None, "every_bedroom": bool, "patio_side": "front" | "back" | None,
+    "courtyard": bool}."""
+    t = (prompt or "").lower()
+    m = re.search(r"\b(two|three|four|2|3|4)\s+balconies\b", t)
+    off = None
+    if re.search(r"balcon(?:y|ies)\s+(?:off|from|attached\s+to|for|in|outside|to|with)\s+(?:the\s+|my\s+|our\s+)?(?:master|main)", t) \
+            or re.search(r"(?:master|main)\s+(?:bed\s*room|bedroom|suite)\s+(?:with|has|having)\s+(?:a\s+|its\s+own\s+)?balcony", t):
+        off = "master_bedroom"
+    side = None
+    if re.search(r"\bfront\s+(?:patio|sit[- ]?out|porch|verandah?|deck|courtyard)|(?:patio|sit[- ]?out|porch|verandah?|deck)\s+(?:at|in|on|to)\s+the\s+front", t):
+        side = "front"
+    elif re.search(r"\b(?:back|rear|garden)\s+(?:patio|sit[- ]?out|deck|verandah?)|(?:patio|sit[- ]?out|deck|verandah?)\s+(?:at|in|on|to)\s+the\s+(?:back|rear)", t):
+        side = "back"
+    return {"balconies": _COUNT.get(m.group(1)) if m else None, "balcony_off": off,
+            "every_bedroom": bool(re.search(r"balcon(?:y|ies)\s+(?:for|off|in|to)\s+(?:each|every|all)\s+(?:the\s+)?bed", t)),
+            "patio_side": side, "courtyard": bool(re.search(r"\bcourtyard\b", t))}
+
+
+def _touching(a, b, tol=T):
+    """Whether two rooms share a stretch of wall."""
+    ax0, ay0, ax1, ay1 = rbox(a)
+    bx0, by0, bx1, by1 = rbox(b)
+    side_x = (abs(ax1 - bx0) < tol or abs(bx1 - ax0) < tol) and min(ay1, by1) - max(ay0, by0) > 10
+    side_y = (abs(ay1 - by0) < tol or abs(by1 - ay0) < tol) and min(ax1, bx1) - max(ax0, bx0) > 10
+    return side_x or side_y
+
+
+def add_outdoor_spaces(elements: list[dict], wants: dict, rng: random.Random, prompt: str = "") -> tuple[list[dict], list[str]]:
+    """Patio, balconies and a terrace for a freshly generated house, where the owner asked for them:
+    on the side they named, off the room they named, as many as they asked for."""
     plan = Plan(elements)
+    wish = outdoor_wishes(prompt)
     floors = sorted({fl(e) for e in plan.els}) or [1]
     top = floors[-1]
     notes = []
@@ -1418,8 +1467,12 @@ def add_outdoor_spaces(elements: list[dict], wants: dict, rng: random.Random) ->
         done = False
         for h in hosts(1, ["living", "dining", "lounge", "kitchen"]):
             try:
-                plan.add_room(kind, h, depth_m=rng.choice([2.4, 2.7, 3.0, 3.3]), name=name, rng=rng,
-                              avoid_sides=(front,) if front else ())
+                name_ = "Courtyard" if wish["courtyard"] and kind == "patio" else name
+                if wish["patio_side"] == "front" and front:
+                    plan.add_room(kind, h, side=front, depth_m=rng.choice([2.4, 2.7, 3.0]), name=name_, rng=rng)
+                else:
+                    plan.add_room(kind, h, depth_m=rng.choice([2.4, 2.7, 3.0, 3.3]), name=name_, rng=rng,
+                                  avoid_sides=(front,) if front else ())
                 done = True
                 break
             except ActionError:
@@ -1428,17 +1481,55 @@ def add_outdoor_spaces(elements: list[dict], wants: dict, rng: random.Random) ->
             notes.append(f"There was no free outside wall by the living areas for a {name.lower()}.")
     if wants.get("balcony"):
         if top == 1:
-            notes.append("A one-storey house has no balcony; ask for two floors to get one, or add a patio.")
+            # no floor below for a balcony: the master bedroom gets a sit-out on the ground instead
+            done_ = False
+            for h in hosts(1, ["master_bedroom", "bedroom", "living"]):
+                try:
+                    plan.add_room("patio", h, depth_m=rng.choice([1.5, 1.8, 2.1]), width_m=rng.choice([2.4, 3.0]), name="Sit-out", rng=rng,
+                                  avoid_sides=(front,) if front else ())
+                    done_ = True
+                    break
+                except ActionError:
+                    continue
+            notes.append("A one-storey house has no balcony, so " + (f"the {plan.name(h).lower()} has a sit-out instead" if done_ else "there is none")
+                         + "; ask for two floors to get a real one.")
+        def balconies():
+            return [r for r in plan.rooms() if r.get("kind") == "balcony"]
+
+        def add_balcony(h):
+            try:
+                plan.add_room("balcony", h, depth_m=rng.choice([1.2, 1.5, 1.8]), width_m=rng.choice([2.4, 3.0, 3.6]),
+                              name="Balcony" if not balconies() else f"Balcony {len(balconies()) + 1}", rng=rng)
+                return True
+            except ActionError:
+                return False
+
+        # "a balcony off the master bedroom": the master gets one, and a stand-in balcony elsewhere on its
+        # floor (the spare upstairs room) goes back to being a room
+        if wish["balcony_off"]:
+            for host in [r for r in plan.rooms() if r.get("kind") == wish["balcony_off"] and fl(r) > 1]:
+                if any(_touching(b, host) and fl(b) == fl(host) for b in balconies()):
+                    continue
+                if add_balcony(host):
+                    for b in [b for b in balconies() if fl(b) == fl(host) and not _touching(b, host) and b.get("inset")]:
+                        plan.balcony_to_room(b)
+                else:
+                    notes.append(f"The {plan.name(host).lower()} has no free outside wall for a balcony.")
         for f in floors[1:]:
             if any(r.get("kind") == "balcony" for r in plan.rooms(f)):
                 continue
             for h in hosts(f, ["master_bedroom", "bedroom", "lounge"]):
-                try:
-                    plan.add_room("balcony", h, depth_m=rng.choice([1.2, 1.5, 1.8]), width_m=rng.choice([2.4, 3.0, 3.6]),
-                                  name="Balcony" if not any(r.get("kind") == "balcony" for r in plan.rooms()) else None, rng=rng)
+                if add_balcony(h):
                     break
-                except ActionError:
-                    continue
+        # "two balconies", "a balcony for every bedroom"
+        want = wish["balconies"] or (sum(1 for r in plan.rooms() if fl(r) > 1 and r.get("kind") in ("master_bedroom", "bedroom")) if wish["every_bedroom"] else 0)
+        for h in [r for f in floors[1:] for r in hosts(f, ["master_bedroom", "bedroom", "lounge"])]:
+            if len(balconies()) >= want:
+                break
+            if not any(_touching(b, h) and fl(b) == fl(h) for b in balconies()):
+                add_balcony(h)
+        if want and len(balconies()) < want:
+            notes.append(f"Room for {len(balconies())} of the {want} balconies: the other rooms upstairs have no free outside wall.")
     if wants.get("terrace") and top > 1:
         if not any(r.get("kind") == "terrace" for r in plan.rooms(top)):
             if not plan.terrace_on_roof(top):

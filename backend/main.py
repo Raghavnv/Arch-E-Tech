@@ -709,7 +709,7 @@ def _multi_floor_plan(prompt, program, floors, wishes, style, rng, source, site=
     beds = sum(1 for r in program if r.kind in ("master_bedroom", "bedroom"))
     baths = sum(1 for r in program if r.kind == "bathroom" and r.name != "Powder Room")
     powders = sum(1 for r in program if r.name == "Powder Room")
-    split = multi_floor.split_bedrooms(beds, floors, rng)
+    split = multi_floor.asked_split(prompt, beds, floors) or multi_floor.split_bedrooms(beds, floors, rng)
     programs, master_floor = multi_floor.floor_programs(program, split, baths, powders)
     if site is not None:
         programs = [_fit_floor(prog, site) for prog in programs]
@@ -932,7 +932,7 @@ async def generate_floor_plan(payload: AIPrompt):
     wants = multi_floor.wants_outdoor(payload.prompt, payload.outdoor)
     if isinstance(res, dict) and res.get("elements") and any(wants.values()):
         try:
-            els, notes = plan_actions.add_outdoor_spaces(res["elements"], wants, random.Random())
+            els, notes = plan_actions.add_outdoor_spaces(res["elements"], wants, random.Random(), payload.prompt)
             res["elements"] = els
             if notes:
                 res["notes"] = (res.get("notes") or []) + notes
