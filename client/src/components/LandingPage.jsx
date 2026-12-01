@@ -4,12 +4,11 @@ import { ArrowRight, ArrowDown, Plus, Minus } from 'lucide-react';
 import EngineLoop from './EngineLoop';
 
 /*
- * The front page. Warm charcoal and bone with one terracotta accent; an editorial serif (Fraunces)
- * for headings and Inter for reading. The drawing-sheet details (dimension lines, a key plan, the
- * title-block footer) are used once each, where they mean something, not as decoration everywhere.
+ * The front page. Warm charcoal and bone with one terracotta accent, set in Inter. The hero shows the
+ * product itself, a floor plan drawing itself in, rather than a stock photo; the drawing-sheet details
+ * (dimension lines, the title-block footer) are used once each, where they mean something.
  */
 
-const HERO_PHOTO = 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1400&q=80';
 const RENDER_PHOTO = 'https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1400&q=80';
 
 // what it does, in three plain groups instead of one long list
@@ -73,15 +72,65 @@ function Dim({ x1, y1, x2, y2, label, vertical = false, delay = 0 }) {
   );
 }
 
-// small key plan drawn over the hero photo
-function KeyPlan() {
-  const rooms = [[0, 0, 52, 40], [52, 0, 40, 26], [52, 26, 40, 34], [0, 40, 30, 20], [30, 40, 22, 20]];
+// the hero: a ground-floor plan in fine lines that draws itself in, walls first, then doors,
+// windows, furniture and names. Plan units: 1 = 2.5 cm (40 per metre), 14.6 x 10.2 m.
+const PLAN = {
+  outer: 'M20 20 H604 V428 H20 Z',
+  walls: ['M300 20 V150', 'M300 210 V250', 'M300 150 H440', 'M440 20 V196', 'M440 236 V250',
+    'M20 250 H140', 'M180 250 H254', 'M290 250 H350', 'M390 250 H604', 'M230 250 V428', 'M330 250 V428'],
+  doors: [[440, 196, 40, 'v', 1], [140, 250, 40, 'h', 1], [254, 250, 36, 'h', 1], [350, 250, 40, 'h', 1], [92, 428, 48, 'h', -1]],
+  windows: [[80, 20, 120, 'h'], [340, 20, 70, 'h'], [480, 20, 90, 'h'], [604, 60, 120, 'v'], [604, 300, 100, 'v'], [20, 80, 110, 'v'], [20, 300, 90, 'v'], [420, 428, 120, 'h']],
+  rooms: [['Living', '20.1 m²', 150, 132], ['Kitchen', '7.3 m²', 370, 82], ['Dining', '5.4 m²', 370, 196], ['Bedroom', '13.8 m²', 522, 132],
+    ['Bedroom', '11.8 m²', 125, 336], ['Bath', '4.7 m²', 280, 336], ['Master bedroom', '18.3 m²', 467, 300]],
+};
+function PlanSketch() {
+  const line = (d, i, w, delay, color = '#e7e2d9') => (
+    <path key={`${d}-${i}`} d={d} fill="none" stroke={color} strokeWidth={w} strokeLinecap="square" pathLength="1" className="draw-in" style={{ animationDelay: `${delay}s` }} />
+  );
   return (
-    <svg viewBox="-6 -6 104 76" className="h-24 w-32" aria-hidden="true">
-      {rooms.map(([x, y, w, h], i) => (
-        <rect key={i} x={x} y={y} width={w} height={h} fill="rgba(15,14,13,0.55)" stroke="#e7e2d9" strokeWidth="1.4" pathLength="1" className="draw-in" style={{ animationDelay: `${0.8 + i * 0.15}s` }} />
+    <svg viewBox="0 0 624 448" className="h-auto w-full" role="img" aria-label="A ground-floor plan with a living room, kitchen, dining, three bedrooms and a bath">
+      {/* furniture, faint */}
+      <g stroke="#58524b" strokeWidth="1" fill="none" className="rise-in" style={{ animationDelay: '1.9s' }}>
+        <rect x="60" y="190" width="150" height="40" rx="6" /><rect x="90" y="120" width="80" height="44" rx="3" />
+        <path d="M306 26 H434 M306 26 V100" strokeWidth="18" stroke="#2a2724" /><circle cx="344" cy="48" r="8" /><circle cx="370" cy="48" r="8" />
+        <rect x="340" y="176" width="60" height="40" rx="3" />
+        <rect x="474" y="26" width="96" height="110" rx="4" /><rect x="474" y="26" width="96" height="22" rx="4" />
+        <rect x="70" y="256" width="80" height="100" rx="4" /><rect x="420" y="256" width="110" height="120" rx="4" /><rect x="420" y="256" width="110" height="24" rx="4" />
+        <rect x="550" y="256" width="48" height="90" />
+        <ellipse cx="300" cy="400" rx="12" ry="16" /><rect x="236" y="256" width="50" height="40" rx="3" />
+      </g>
+      {line(PLAN.outer, 0, 5, 0.3)}
+      {PLAN.walls.map((d, i) => line(d, i, 2.5, 0.7 + i * 0.05))}
+      {/* windows: a glazing line in the wall */}
+      {PLAN.windows.map(([x, y, l, o], i) => (
+        <g key={`w${i}`} className="rise-in" style={{ animationDelay: `${1.3 + i * 0.04}s` }}>
+          {o === 'h'
+            ? <><rect x={x} y={y - 4} width={l} height="8" fill="#0f0e0d" /><line x1={x} y1={y} x2={x + l} y2={y} stroke="#a8a29a" strokeWidth="1" /></>
+            : <><rect x={x - 4} y={y} width="8" height={l} fill="#0f0e0d" /><line x1={x} y1={y} x2={x} y2={y + l} stroke="#a8a29a" strokeWidth="1" /></>}
+        </g>
       ))}
-      <circle cx="26" cy="20" r="2.2" fill="#c8794a" />
+      {/* doors: a leaf and its swing */}
+      {PLAN.doors.map(([x, y, l, o, s], i) => {
+        const front = i === PLAN.doors.length - 1;
+        const d = o === 'h'
+          ? `M${x} ${y} L${x} ${y + s * l} A${l} ${l} 0 0 ${s > 0 ? 0 : 1} ${x + l} ${y}`
+          : `M${x} ${y} L${x - l} ${y} A${l} ${l} 0 0 0 ${x} ${y + l}`;
+        return <g key={`d${i}`}>
+          {o === 'h' ? <rect x={x} y={y - 4} width={l} height="8" fill="#0f0e0d" /> : <rect x={x - 4} y={y} width="8" height={l} fill="#0f0e0d" />}
+          {line(d, i, 1, 1.5 + i * 0.08, front ? '#c8794a' : '#7b746b')}
+        </g>;
+      })}
+      {/* names and areas */}
+      {PLAN.rooms.map(([n, a, x, y], i) => (
+        <g key={`${n}${i}`} className="rise-in" style={{ animationDelay: `${2.1 + i * 0.06}s` }} textAnchor="middle" fontFamily="Inter, sans-serif">
+          <text x={x} y={y} fontSize="12.5" fill="#d3cdc3">{n}</text>
+          <text x={x} y={y + 16} fontSize="10.5" fill="#7b746b">{a}</text>
+        </g>
+      ))}
+      {/* north */}
+      <g className="rise-in" style={{ animationDelay: '2.5s' }} transform="translate(586 404)">
+        <circle r="11" fill="none" stroke="#58524b" /><path d="M0 -8 L4 5 L0 2 L-4 5 Z" fill="#a8a29a" />
+      </g>
     </svg>
   );
 }
@@ -111,8 +160,8 @@ function Hero() {
         <p className="rise-in inline-flex items-center gap-2 text-[13px] text-stone-400">
           <span className="h-1.5 w-1.5 rounded-full bg-[#c8794a]" /> A home design studio, made for building in India
         </p>
-        <h1 className="rise-in mt-6 font-display text-[3.4rem] font-normal leading-[1.0] tracking-[-0.005em] text-stone-100 sm:text-7xl xl:text-[4.9rem]" style={{ animationDelay: '.08s', fontVariationSettings: '"opsz" 144' }}>
-          Design your home before the <em className="whitespace-nowrap font-light text-[#e0a47f]">first brick.</em>
+        <h1 className="rise-in mt-6 text-5xl font-semibold leading-[1.04] tracking-[-0.035em] text-stone-100 sm:text-6xl" style={{ animationDelay: '.08s' }}>
+          Design your home before the first brick.
         </h1>
         <p className="rise-in mt-7 max-w-[35rem] text-[17px] leading-relaxed text-stone-400" style={{ animationDelay: '.16s' }}>
           Say what you want in a sentence. You get a plan drawn to scale, the house in 3D, what it will cost, and a photo of every room.
@@ -134,22 +183,15 @@ function Hero() {
         </div>
       </div>
 
-      {/* the house, with its plan and its real size */}
-      <figure className="rise-in relative" style={{ animationDelay: '.2s' }}>
-        <svg className="pointer-events-none absolute -top-9 left-0 h-8 w-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 600 30" aria-hidden="true">
-          <Dim x1={0} y1={20} x2={600} y2={20} label="14.60 m" delay={0.5} />
+      {/* the plan, drawn to its real size */}
+      <figure className="rise-in relative lg:pl-6" style={{ animationDelay: '.2s' }}>
+        <svg className="pointer-events-none absolute -top-8 left-0 h-8 w-full overflow-visible lg:left-6 lg:w-[calc(100%-1.5rem)]" preserveAspectRatio="none" viewBox="0 0 600 30" aria-hidden="true">
+          <Dim x1={8} y1={20} x2={592} y2={20} label="14.60 m" delay={0.4} />
         </svg>
-        <svg className="pointer-events-none absolute -left-9 top-0 hidden h-[calc(100%-2.5rem)] w-8 overflow-visible sm:block" preserveAspectRatio="none" viewBox="0 0 30 440" aria-hidden="true">
-          <Dim x1={20} y1={0} x2={20} y2={440} label="10.20 m" vertical delay={0.7} />
-        </svg>
-        <div className="relative aspect-[4/3] overflow-hidden rounded-lg">
-          <img src={HERO_PHOTO} alt="Open-plan living room with a long sofa and a kitchen beyond" className="h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
-          <div className="absolute bottom-4 left-4 rounded-md border border-white/15 bg-[#0f0e0d]/70 p-2 backdrop-blur-sm"><KeyPlan /></div>
-        </div>
-        <figcaption className="mt-3 flex items-center justify-between text-[13px] text-stone-500">
-          <span><span className="text-stone-300">Courtyard House</span> · the living room, rendered from its plan</span>
-          <span className="hidden sm:inline">1 : 100</span>
+        <PlanSketch />
+        <figcaption className="mt-4 flex items-center justify-between border-t border-stone-800 pt-3 text-[13px] text-stone-500">
+          <span><span className="text-stone-300">Courtyard House</span> · ground floor, drawn from a one-line brief</span>
+          <span className="hidden tabular-nums sm:inline">1 : 100</span>
         </figcaption>
       </figure>
     </header>
@@ -159,8 +201,8 @@ function Hero() {
 function SectionHead({ kicker, title, children, center = false }) {
   return (
     <div className={`mb-14 ${center ? 'mx-auto max-w-2xl text-center' : 'max-w-3xl'}`}>
-      <p className="text-[13px] font-medium text-[#d4895d]">{kicker}</p>
-      <h2 className="mt-3 font-display text-4xl font-normal leading-[1.08] tracking-[-0.005em] text-stone-100 sm:text-5xl" style={{ fontVariationSettings: '"opsz" 120' }}>{title}</h2>
+      <p className="text-[13px] text-stone-500">{kicker}</p>
+      <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-stone-100 sm:text-4xl">{title}</h2>
       {children && <p className={`mt-5 max-w-xl text-[16px] leading-relaxed text-stone-400 ${center ? 'mx-auto' : ''}`}>{children}</p>}
     </div>
   );
@@ -210,8 +252,7 @@ export default function LandingPage() {
 
   return (
     <div className="relative min-h-screen bg-[#0f0e0d] font-sans text-stone-300 selection:bg-[#c8794a] selection:text-white">
-      {/* a soft warm light behind the hero, instead of a grid */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[900px] bg-[radial-gradient(60%_50%_at_20%_10%,rgba(200,121,74,0.09),transparent_70%)]" />
+      
 
       <nav className="fixed top-0 z-50 w-full border-b border-stone-800/60 bg-[#0f0e0d]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
@@ -247,14 +288,14 @@ export default function LandingPage() {
         </section>
 
         <section id="index" className="scroll-mt-28 border-t border-stone-800/70 py-24">
-          <SectionHead kicker="Everything in one place" title={<>From the first sentence <em className="font-light text-[#e0a47f]">to the last brick.</em></>}>
+          <SectionHead kicker="Everything in one place" title="From the first sentence to the last brick.">
             Design the house, check it against the rules, price it and get it built, all in one studio.
           </SectionHead>
           <div className="grid gap-px overflow-hidden rounded-xl border border-stone-800 bg-stone-800 md:grid-cols-3">
             {GROUPS.map((g, gi) => (
               <div key={g.title} className="bg-[#0f0e0d] p-7 sm:p-8">
                 <div className="flex items-baseline justify-between">
-                  <h3 className="font-display text-3xl text-stone-100">{g.title}</h3>
+                  <h3 className="text-lg font-semibold text-stone-100">{g.title}</h3>
                   <span className="text-[13px] text-stone-600">0{gi + 1}</span>
                 </div>
                 <ul className="mt-7 space-y-6">
@@ -282,7 +323,7 @@ export default function LandingPage() {
                   ['Describe the furniture', 'Your words decide what goes in and how it looks.'],
                   ['Keep the ones you like', 'Saved photos stay in your gallery to rename or remake.']].map(([t, d], i) => (
                   <li key={t} className="grid grid-cols-[28px_1fr] gap-2">
-                    <span className="font-display text-[17px] text-[#d4895d]">{i + 1}</span>
+                    <span className="text-[13px] tabular-nums text-[#d4895d]">0{i + 1}</span>
                     <span><span className="block text-stone-100">{t}</span><span className="text-stone-500">{d}</span></span>
                   </li>
                 ))}
@@ -316,11 +357,11 @@ export default function LandingPage() {
 
         <section className="border-t border-stone-800/70 py-28">
           <div className="grid items-end gap-10 lg:grid-cols-[1.3fr_1fr]">
-            <h2 className="font-display text-5xl font-normal leading-[1.04] tracking-[-0.005em] text-stone-100 sm:text-7xl" style={{ fontVariationSettings: '"opsz" 144' }}>
-              Start with a sentence. <em className="font-light text-[#e0a47f]">See your home in ten seconds.</em>
+            <h2 className="text-4xl font-semibold leading-[1.08] tracking-[-0.03em] text-stone-100 sm:text-5xl">
+              Start with a sentence.
             </h2>
             <div className="lg:pb-3">
-              <p className="max-w-sm text-[16px] leading-relaxed text-stone-400">Try the finished demo house first, or type your own brief. No drawing skills needed.</p>
+              <p className="max-w-sm text-[16px] leading-relaxed text-stone-400">Your first plan takes about ten seconds. Try the finished demo house first, or type your own brief.</p>
               <Link to="/auth" className="group mt-7 inline-flex items-center gap-2 rounded-lg bg-[#e7e2d9] px-6 py-3.5 text-sm font-semibold text-[#141312] transition-colors hover:bg-white">
                 Start designing <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>

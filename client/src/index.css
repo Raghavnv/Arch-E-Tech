@@ -3,7 +3,6 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
 
   /* The app's neutrals ("zinc") and accent ("indigo") are the front page's drafting-sheet palette:
      warm charcoal and bone, with terracotta as the one accent. Changing them here restyles every screen. */
