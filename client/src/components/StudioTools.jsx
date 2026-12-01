@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { X, Loader2, AlertTriangle, Download, ScanLine, LayoutTemplate, Image as ImageIcon, Wand2 as Wand, Home, Bookmark, Check, Wallet, Sun } from 'lucide-react';
 import { detectRooms } from '../utils/detectRooms';
 import InfoTip from './InfoTip';
+import MicButton from './MicButton';
 import { formatArea, formatMoney, currencyCode, CURRENCY } from '../utils/units';
 import { assessComfort, CITIES } from '../utils/comfort';
 import { lakh, rupees, emiOf, loanFor, ltvCap } from '../utils/loan';
@@ -144,14 +145,17 @@ export function AiLayoutPanel({ elements, setElements, onClose, apiUrl }) {
   return (
     <Panel icon={LayoutTemplate} title="AI Layout" info="layout" onClose={onClose}>
       <label className="mb-1.5 block text-xs text-zinc-400" htmlFor="ai-layout-prompt">Describe the home</label>
+      <div className="relative">
       <textarea
         id="ai-layout-prompt"
         rows={4}
         value={prompt}
         onChange={e => setPrompt(e.target.value)}
         placeholder="e.g. 3 bedroom house with an open kitchen, a study and 2 bathrooms, about 1600 sq ft"
-        className="w-full resize-none rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none"
+        className="w-full resize-none rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 pr-10 text-sm text-white placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none"
       />
+      <MicButton value={prompt} onText={setPrompt} className="absolute bottom-2.5 right-2" />
+      </div>
       <p className="mt-1.5 text-[11px] text-zinc-500">Rooms, floors or total area. Anything left out gets a default.</p>
       <div className="mt-3"><OutdoorOptions value={outdoor} onChange={setOutdoor} floors={floors} onFloors={setFloors} compact /></div>
       {hasPlan && <p className="mt-2 text-[11px] text-amber-300/90">This replaces the current plan. Press Ctrl+Z (⌘Z) to get it back.</p>}
@@ -357,6 +361,7 @@ export function EditPanel({ elements, setElements, selected, floor = 1, apiUrl, 
         disabled={busy}
         autoFocus
       />
+      <MicButton value={text} onText={setText} className="mt-4 shrink-0" />
       <button
         onClick={() => run()}
         disabled={busy || !text.trim()}

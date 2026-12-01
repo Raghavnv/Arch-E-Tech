@@ -162,6 +162,15 @@ Studio → Check → **Furniture**:
 ### Furniture in 3D
 Beds, sofas, armchairs, coffee tables, TV units, wardrobes, sideboards, bookshelves, dining tables and chairs, desks, office chairs, fridges, WCs, showers, basins, washing machines and outdoor pieces are drawn as detailed models: channel-tufted, slatted, wing or cane headboards; track, rolled or slim sofa arms; tapered, square, metal, hairpin or plinth legs; bar, knob, edge or long handles; mirrored wardrobe doors; books, lamps, vases and plants on tables and shelves. Each room gets its own colour scheme (ten of them: Scandi, Mid-century, Indigo, Terracotta, Sage, Charcoal, Blush, Mustard, Ocean, Forest) so the pieces in a room go together and no two rooms look alike, and each piece picks its own details. The same plan always draws the same way, and a colour set by a style or the Room Designer still wins. Outside windows get a stone sill and a concrete sunshade (chajja) in the facade's trim colour. Quality: Fast keeps the simpler models.
 
+### Small conveniences
+- **Speak a prompt:** a mic button on New Project, AI Layout and AI Edit types what you say (Chrome, Edge, Safari).
+- **Furniture search:** the Studio's Furniture library lists the whole catalogue by category, with a search box ("bed", "bath", "balcony").
+- **Shuffle furniture styles:** Check → Furniture gives every room on the floor a new colour scheme and new details in 3D.
+- **Night:** one click in the 3D view shows the house after dark with every room's lights on and the windows glowing; Day goes back.
+- **Saved · 12 s ago:** beside Save, when the plan last reached the server (or "Not synced yet").
+- **Project notes:** Plan & build → Project notes, saved as you type and shown on the Overview's title card.
+- **Welcome back:** a project reopens on the floor, 2D / 3D view, roof and floors setting, and plan pan and zoom it was left on.
+
 ### Walls, floors, ceilings and lights
 In the 3D view the finishes panel has three tabs:
 - **Walls**: 30 paint colours in five families plus any colour; wood panelling (oak, walnut, teak, whitewashed pine, reclaimed, smoked oak); 7 wallpapers (botanical, geometric, pinstripe, damask, art deco, palm, grasscloth); stone cladding (stacked stone, whitewashed brick, marble slab); stone, tile and plaster. A click paints the side of the wall you clicked; "Walls of one room" paints only the side facing that room and only along it, so an accent wall stops at the corner; "Every wall" does both sides.

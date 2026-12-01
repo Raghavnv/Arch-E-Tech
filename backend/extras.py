@@ -7,6 +7,7 @@
   GET    /api/projects/{id}/progress          the build's progress
   PUT    /api/projects/{id}/progress          {"progress": {...}}
   PUT    /api/projects/{id}/site              {"site": {...}}  the plot, e.g. drawn on the map
+  PUT    /api/projects/{id}/notes             {"notes": "..."}  the owner's notes on the project
   PUT    /api/projects/{id}/materials         {"materials": [...]}  materials scanned from photos
   POST   /api/ai/identify-material            {"image"} -> what the material is, when an AI key is set
 
@@ -50,6 +51,10 @@ class ScannedMaterial(BaseModel):
     image: str = Field(max_length=400_000)
     tile_m: float = Field(default=0.8, ge=0.1, le=5)
     price: float | None = Field(default=None, ge=0, le=2000)
+
+
+class NotesIn(BaseModel):
+    notes: str = Field(max_length=5000)
 
 
 class MaterialsIn(BaseModel):
@@ -111,6 +116,14 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
         if _size(req.site) > 200_000:
             raise HTTPException(413, "That plot is too detailed to save.")
         project.site = req.site
+        db.commit()
+        return {"status": "success"}
+
+    @router.put("/api/projects/{project_id}/notes")
+    def set_notes(project_id: int, req: NotesIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+        """The owner's notes on the project (shown in the Studio and on the Overview)."""
+        project = owned_project(project_id, db, user)
+        project.notes = req.notes.strip() or None
         db.commit()
         return {"status": "success"}
 

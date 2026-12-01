@@ -168,6 +168,8 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
   smartSnapRef.current = smartSnap;
   // the view frames the whole plan when a project opens and when another floor is shown
   const fitPending = useRef(true);
+  const viewKeyRef = useRef(viewKey);
+  viewKeyRef.current = viewKey;
   useEffect(() => { fitPending.current = true; }, [viewKey]);
   useEffect(() => {
     const canvas = fabricRef.current;
@@ -346,7 +348,15 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
     };
 
     // room names sit on top of everything, so furniture never hides them
+    let lastPan = '';
     canvas.on('after:render', () => {
+      // remember the pan and zoom (a moment after it settles) so the plan reopens where it was left
+      const key = viewKeyRef.current, vt = JSON.stringify(canvas.viewportTransform);
+      if (key && vt !== lastPan && !fitPending.current) {
+        lastPan = vt;
+        clearTimeout(canvas.__panTimer);
+        canvas.__panTimer = setTimeout(() => { try { localStorage.setItem(`archetech_pan_${key}`, vt); } catch { /* storage full */ } }, 600);
+      }
       const ctx = canvas.getContext();
       const v = canvas.viewportTransform;
       ctx.save();
@@ -752,7 +762,14 @@ export default function Canvas2D({ elements, drawingMode, setCanvasElements, blu
         installSymbol(rect);
         canvas.add(rect);
       });
-      if (fitPending.current) { fitToPlan(canvas); fitPending.current = false; }
+      if (fitPending.current) {
+        // the pan and zoom this floor was left at, else the whole plan in view
+        let saved = null;
+        try { saved = viewKey ? JSON.parse(localStorage.getItem(`archetech_pan_${viewKey}`) || 'null') : null; } catch { saved = null; }
+        if (Array.isArray(saved) && saved.length === 6 && saved.every(Number.isFinite)) canvas.setViewportTransform(saved);
+        else fitToPlan(canvas);
+        fitPending.current = false;
+      }
       canvas.renderAll();
       reloadingRef.current = false;
       hasLoadedElements.current = true;

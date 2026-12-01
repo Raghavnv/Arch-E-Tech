@@ -1227,7 +1227,7 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       const a = ((f.angle || 0) * Math.PI) / 180;
       const x = (f.left || 0) + ((f.width || 0) / 2) * Math.cos(a), y = (f.top || 0) + ((f.width || 0) / 2) * Math.sin(a);
       const r = rooms.find(q => x > q.left && x < q.left + q.width && y > q.top - q.height / 2 && y < q.top + q.height / 2);
-      out.set(f, r ? (r.id || `${r.left},${r.top}`) : undefined);
+      out.set(f, r ? `${r.id || `${r.left},${r.top}`}${r.scheme ? `#${r.scheme}` : ''}` : undefined);   // a shuffled room keeps its new look
     }
     return out;
   }, [furniture, rooms]);

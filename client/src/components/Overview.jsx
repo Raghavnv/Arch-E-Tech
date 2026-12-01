@@ -56,6 +56,12 @@ function IntroSlide({ project, stats }) {
           </div>
         ))}
       </dl>
+      {project.notes && (
+        <div className="rise-in mt-8 max-w-2xl rounded-xl border border-zinc-800 bg-zinc-900/50 px-6 py-4 text-left" style={{ animationDelay: '.6s' }}>
+          <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">NOTES</p>
+          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-zinc-300">{project.notes}</p>
+        </div>
+      )}
     </div>
   );
 }

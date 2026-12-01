@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Sofa, Loader2, Check, AlertTriangle, Wand2, RefreshCw } from 'lucide-react';
+import { Sofa, Loader2, Check, AlertTriangle, Wand2, RefreshCw, Shuffle } from 'lucide-react';
 import { Panel } from './StudioTools';
 import { furnitureProblems, clearanceProblems, footprint, fixFurniture } from '../utils/furnitureCheck';
 
@@ -56,6 +56,14 @@ export default function FurniturePanel({ elements, floor, apiUrl, onApply, onClo
   };
   const hung = flags.some(f => f.problem.includes('hung'));
 
+  // a new colour scheme and new details for the furniture in every room on this floor (seen in 3D)
+  const shuffle = () => {
+    const ids = new Set(rooms.map(r => r.id));
+    onApply(elements.map(e => (ids.has(e.id) ? { ...e, scheme: 1 + Math.floor(Math.random() * 1e6) } : e)));
+    setError('');
+    setNote(`New furniture styles for ${rooms.length} room${rooms.length === 1 ? '' : 's'}. See them in the 3D view; shuffle again for another look.`);
+  };
+
   return (
     <Panel icon={Sofa} title="Furniture" onClose={onClose}>
       <p className="mb-3 text-[11px] leading-snug text-zinc-500">
@@ -72,6 +80,10 @@ export default function FurniturePanel({ elements, floor, apiUrl, onApply, onClo
           {busy === 'all' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Refurnish every room
         </button>
       </div>
+      <button onClick={shuffle} disabled={!pieces}
+        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-900 disabled:opacity-40">
+        <Shuffle className="h-3.5 w-3.5" /> Shuffle furniture styles
+      </button>
       {note && <p className="mt-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">{note}</p>}
       {error && <p className="mt-2 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>}
 

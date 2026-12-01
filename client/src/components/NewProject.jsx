@@ -2,6 +2,7 @@ import OutdoorOptions, { promptWithFloors } from './OutdoorOptions';
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import ImportPlanModal from './ImportPlanModal';
+import MicButton from './MicButton';
 import ApartmentOptions, { DEFAULT_BUILDING, buildingRequest } from './ApartmentOptions';
 import BasementOptions, { DEFAULT_BASEMENT } from './BasementOptions';
 import { isImperial } from '../utils/units';
@@ -198,12 +199,15 @@ export default function NewProject() {
               {config.initMode === 'generative' && (
                 <div className="animate-in fade-in slide-in-from-top-4 duration-300">
                   <label className="block text-sm font-medium text-zinc-300 mb-2">Architectural Prompt</label>
+                  <div className="relative">
                   <textarea 
-                    placeholder="e.g. A modern 3-bedroom layout, 2500 sqft, with an open-concept kitchen and a master suite..."
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 h-24 resize-none"
+                    placeholder="e.g. A modern 3-bedroom layout, 2500 sqft, with an open-concept kitchen and a master suite... (or press the mic and say it)"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 pr-14 text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 h-24 resize-none"
                     value={config.prompt || ''}
                     onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
                   />
+                  <MicButton size="lg" value={config.prompt || ''} onText={(t) => setConfig(c => ({ ...c, prompt: t }))} className="absolute bottom-3 right-3" />
+                  </div>
                   <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
                     <OutdoorOptions value={outdoor} onChange={setOutdoor} withFloors={false} floors={config.floors || 1} onFloors={(n) => setConfig({ ...config, floors: n })} />
                   </div>

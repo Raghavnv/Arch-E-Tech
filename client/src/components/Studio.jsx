@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { 
   Menu, MousePointer2, Box, Home, PenTool, LayoutTemplate, 
   Settings, Save, FileText, ChevronRight, Calculator, CheckCircle, 
-  AlertTriangle, X, Maximize, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2,
+  AlertTriangle, X, Maximize, Moon, StickyNote, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2,
   ArrowDownToLine,
 } from 'lucide-react';
 import Canvas2D from './Canvas2D';
@@ -32,13 +32,15 @@ import StudioTour, { tourDone } from './StudioTour';
 import TradeLists from './TradeLists';
 import { AccessPanel, QuakePanel, FutureFloorPanel } from './HouseChecks';
 import FurniturePanel, { furnitureFlags } from './FurniturePanel';
+import FurniturePicker from './FurniturePicker';
+import NotesPanel from './NotesPanel';
 import { frontOf } from '../utils/facade';
 import { applyFacade, DEFAULT_FACADE } from '../utils/facade';
 import { setSideRange } from '../utils/designStyles';
 import ImportPlanModal from './ImportPlanModal';
 import InfoTip from './InfoTip';
 import Mark from './Mark';
-import { measurement, currencySymbol, currencyCode, CURRENCY, formatSize, formatArea } from '../utils/units';
+import { measurement, currencySymbol, currencyCode, CURRENCY, formatArea } from '../utils/units';
 import { computeCosts } from '../utils/costs';
 import { registerMaterials } from '../utils/materialScan';
 
@@ -98,6 +100,7 @@ export default function Studio() {
   // the first-run tour: the first time the Studio opens, and whenever the demo house opens (?tour=1)
   const [tourOpen, setTourOpen] = useState(() => searchParams.get('tour') === '1' || !tourDone());
   const [projectMaterials, setProjectMaterials] = useState([]);   // materials scanned from photos
+  const [projectNotes, setProjectNotes] = useState('');
   const [projectSite, setProjectSite] = useState(null);   // the plot, when the project has one   // what is selected on the 2D plan, for "edit this"
   const [smartSnap, setSmartSnap] = useState(() => localStorage.getItem('pref_smart_snap') === '1');
   const toggleSmartSnap = () => setSmartSnap(on => {
@@ -127,6 +130,7 @@ export default function Studio() {
     return [...prev.filter(el => floorOf(el) !== activeFloor), ...list.map(el => ({ ...el, floor: activeFloor }))];
   });
   const [timeOfDay, setTimeOfDay] = useState(12);
+  const dayTimeRef = useRef(12);       // the daytime hour to go back to after Night
   // the saved garden, redrawn round the current plan, for the 3D view
   const garden3D = useMemo(() => (projectSite?.landscape ? design(canvasElements, projectSite, projectSite.landscape) : null), [canvasElements, projectSite]);
   // the plot and the project's extras (garden, basement, building) live on the project's site
@@ -265,6 +269,7 @@ export default function Studio() {
         setProjectMaterials(data.materials || []);
         setProjectName(data.name || '');
         setProjectSite(data.site || null);
+        setProjectNotes(data.notes || '');
         setProjectFacade(data.facade || null);
         // the roof as last set; a flat one when solar panels are planned, so they can be seen
         if (data.facade?.roofStyle) setRoofStyle(data.facade.roofStyle);
@@ -280,6 +285,18 @@ export default function Studio() {
           localStorage.setItem(projectKey, JSON.stringify(cleanElements(data.elements_data)));
         }
         loadedRef.current = true;
+        // welcome back: the floor, view and floors-stacked setting this project was left on
+        try {
+          const v = JSON.parse(localStorage.getItem(`archetech_view_${projectId}`) || 'null');
+          const floors = new Set((data.elements_data || []).map(floorOf));
+          if (v && !searchParams.get('tool')) {
+            if (floors.has(v.floor)) setActiveFloor(v.floor);
+            if (v.tab === '3D' || v.tab === '2D') setActiveTab(v.tab);
+            if (typeof v.stacked === 'boolean') setStacked(v.stacked);
+            if (v.roof) setRoofStyle(v.roof);
+          }
+        } catch { /* a bad saved view is just ignored */ }
+        viewReadyRef.current = true;
       } catch (e) {
         console.error("Cloud fetch failed, using local cache", e);
         if (isMounted) {
@@ -291,6 +308,13 @@ export default function Studio() {
     loadData();
     return () => { isMounted = false; };
   }, [projectId]);
+
+  // remember where this project was left, for next time
+  const viewReadyRef = useRef(false);
+  useEffect(() => {
+    if (!projectId || !viewReadyRef.current) return;
+    try { localStorage.setItem(`archetech_view_${projectId}`, JSON.stringify({ floor: activeFloor, tab: activeTab, stacked, roof: roofStyle })); } catch { /* storage full */ }
+  }, [projectId, activeFloor, activeTab, stacked, roofStyle]);
 
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [selectedMaterial, setSelectedMaterial] = useState(null);
@@ -546,6 +570,7 @@ export default function Studio() {
   const [saveSuccess, setSaveSuccess] = useState(false);
   // 'saved' | 'saving' | 'error' — shown in the toolbar so failed autosaves are visible
   const [syncState, setSyncState] = useState('saved');
+  const [lastSaved, setLastSaved] = useState(null);     // when the server last confirmed the plan
   const elementsRef = useRef(canvasElements);
   const lastChangeRef = useRef(0);
   
@@ -589,6 +614,7 @@ export default function Studio() {
       // an edit made while this request was in flight is still unsynced
       if (lastChangeRef.current <= startedAt) localStorage.removeItem(dirtyKey);
       setSyncState('saved');
+      setLastSaved(Date.now());
       return true;
     } catch (e) {
       console.warn(e);
@@ -892,6 +918,7 @@ export default function Studio() {
             if (projectId) await fetch(`${API_URL}/api/projects/${projectId}/site`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ site }) });
           } : null}
           onClose={() => setToolPanel(null)} />}
+        {toolPanel === 'notes' && <NotesPanel projectId={projectId} apiUrl={API_URL} notes={projectNotes} onChange={setProjectNotes} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'furniture' && <FurniturePanel elements={canvasElements} floor={activeFloor} apiUrl={API_URL}
           onApply={(next) => setCanvasElements(cleanElements(next))} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'access' && <AccessPanel elements={canvasElements} site={projectSite} onClose={() => setToolPanel(null)} />}
@@ -985,7 +1012,7 @@ export default function Studio() {
               />
             )}
           </button>
-          
+          {projectId && <SavedAgo at={lastSaved} state={syncState} />}
         </div>
 
         <div className="absolute bottom-6 left-6 z-20 flex gap-2">
@@ -1016,6 +1043,14 @@ export default function Studio() {
                 ))}
               </div>
               <InfoTip id="roof" align="center" />
+              {/* night: the sun goes down, every room's lights come on and the windows glow from inside */}
+              <button
+                onClick={() => { if (timeOfDay >= 19 || timeOfDay < 6) setTimeOfDay(dayTimeRef.current); else { dayTimeRef.current = timeOfDay; setTimeOfDay(21); } }}
+                title="See the house at night with the lights on"
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-all ${timeOfDay >= 19 || timeOfDay < 6 ? 'bg-indigo-500 text-white border border-indigo-400' : 'bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white'}`}
+              >
+                {timeOfDay >= 19 || timeOfDay < 6 ? <><Sun className="w-4 h-4" /> Day</> : <><Moon className="w-4 h-4" /> Night</>}
+              </button>
               {(usedFloors > 1 || hasBasement) && !walkthroughMode && (
                 <button
                   onClick={() => setStacked(v => !v)}
@@ -1064,42 +1099,7 @@ export default function Studio() {
           <ConceptVizPanel elements={canvasElements} projectId={projectId} onClose={() => setToolPanel(null)} apiUrl={API_URL} />
         )}
 
-        {activeTab === '2D' && showFurnitureCatalog && (
-          <div className="absolute top-24 left-6 w-72 bg-zinc-950/90 backdrop-blur-xl border border-zinc-800 rounded-2xl shadow-2xl p-4 z-20 max-h-[450px] overflow-y-auto custom-scrollbar">
-            <div className="flex justify-between items-center mb-4 sticky top-0 bg-zinc-950/90 py-1">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-white">Furniture <InfoTip id="furniture" /></h3>
-              <button onClick={() => setShowFurnitureCatalog(false)} className="text-zinc-500 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-[10px] text-zinc-400 mb-3">Click an item to place it in the middle of the view, then drag it into position.</p>
-            <div className="flex flex-col gap-2">
-              {[
-                { type: 'furniture_bed', name: 'King Platform Bed', sub: formatSize(1.8, 2.1), badge: 'BED' },
-                { type: 'furniture_sofa', name: 'L-Sectional Lounge', sub: formatSize(2.2, 0.9), badge: 'SOFA' },
-                { type: 'furniture_table', name: 'Executive Dining Table', sub: formatSize(1.6, 0.9), badge: 'DINING' },
-                { type: 'furniture_armchair', name: 'Designer Armchair', sub: formatSize(0.8, 0.8), badge: 'CHAIR' },
-                { type: 'furniture_bathtub', name: 'Freestanding Bathtub', sub: formatSize(1.7, 0.8), badge: 'BATH' },
-                { type: 'furniture_vanity', name: 'Double Vanity Sink', sub: formatSize(1.2, 0.55), badge: 'SINK' },
-                { type: 'furniture_kitchen', name: 'Kitchen Island w/ Stove', sub: formatSize(2.8, 0.65), badge: 'KITCHEN' },
-              ].map((item) => (
-                <button 
-                  key={item.type}
-                  onClick={() => window.dispatchEvent(new CustomEvent('add-furniture', { detail: item.type }))}
-                  className="flex items-center gap-3 p-2.5 bg-zinc-900 hover:bg-zinc-800 rounded-xl border border-zinc-800 transition-colors text-left group"
-                >
-                  <div className="w-8 h-8 rounded bg-indigo-950 text-indigo-400 flex items-center justify-center text-[10px] font-bold border border-indigo-500/30 group-hover:border-indigo-500">
-                    {item.badge}
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-white">{item.name}</div>
-                    <div className="text-[10px] text-zinc-500">{item.sub}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {activeTab === '2D' && showFurnitureCatalog && <FurniturePicker onClose={() => setShowFurnitureCatalog(false)} />}
 
         {activeTab === '3D' && !walkthroughMode && (
           <FinishesPanel elements={canvasElements} floor={activeFloor} brush={selectedMaterial} setBrush={setSelectedMaterial}
@@ -1253,6 +1253,8 @@ export default function Studio() {
           { id: 'solar', icon: SunMedium, label: 'Solar & rainwater', desc: 'Rooftop solar, subsidy and payback; rainwater tank and pits', active: toolPanel === 'solar',
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'solar' ? null : 'solar')) },
           { id: 'future', icon: ArrowUpFromLine, label: 'Future floor', desc: 'What it costs to be ready to add a floor later', active: toolPanel === 'future', disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'future' ? null : 'future')) },
+          { id: 'notes', icon: StickyNote, label: 'Project notes', desc: projectNotes ? projectNotes.split('\n')[0].slice(0, 60) : 'Client wishes, site details, things to remember', active: toolPanel === 'notes',
+            disabled: !projectId, onClick: () => setToolPanel(t => (t === 'notes' ? null : 'notes')) },
           { id: 'furniture', icon: Sofa, label: 'Furniture', desc: 'Furnish every room, and check each piece fits and can be used', active: toolPanel === 'furniture',
             disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'furniture' ? null : 'furniture')) },
           { id: 'access', icon: Accessibility, label: 'Accessibility', desc: 'Step-free entry, door widths, a ground-floor bedroom', active: toolPanel === 'access', disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setToolPanel(t => (t === 'access' ? null : 'access')) },
@@ -1445,4 +1447,16 @@ export default function Studio() {
         onFinished={() => setImportOpen(false)} />}
     </div>
   );
+}
+
+/** "Saved · 12 s ago" beside the Save button, so people can see their work is kept. */
+function SavedAgo({ at, state }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(t); }, []);
+  if (state === 'saving') return <span className="whitespace-nowrap pr-2 text-[10px] text-zinc-400">Saving…</span>;
+  if (state === 'error') return <span className="whitespace-nowrap pr-2 text-[10px] text-amber-300" title="Kept in this browser; sent when the server answers">Not synced yet</span>;
+  if (!at) return <span className="whitespace-nowrap pr-2 text-[10px] text-zinc-500">All changes saved</span>;
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  const ago = s < 5 ? 'just now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return <span className="whitespace-nowrap pr-2 text-[10px] text-zinc-500" title={new Date(at).toLocaleString()}>Saved · {ago}</span>;
 }

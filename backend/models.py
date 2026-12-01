@@ -36,6 +36,8 @@ class Project(Base):
     options = Column(JSON, nullable=True)
     # materials scanned from photos: [{id, name, kind, color, image (JPEG data URL), tile_m, price}]
     materials = Column(JSON, nullable=True)
+    # the owner's own notes on the project: client wishes, site details, things to remember
+    notes = Column(Text, nullable=True)
     
     owner_id = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
