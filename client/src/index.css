@@ -100,3 +100,42 @@ body {
 .transform-style-3d {
   transform-style: preserve-3d;
 }
+
+/* Tick boxes everywhere: a rounded charcoal square that fills terracotta with a bone tick, in place of
+   the browser's plain box. Styled on the element itself so every existing checkbox picks it up. */
+@layer base {
+  input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex-shrink: 0;
+    display: inline-grid;
+    place-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0;
+    border: 1.5px solid var(--color-zinc-600);
+    border-radius: 0.3rem;
+    background: var(--color-zinc-950);
+    cursor: pointer;
+    vertical-align: middle;
+    transition: background-color .15s, border-color .15s, box-shadow .15s;
+  }
+  input[type="checkbox"]::before {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    transform: scale(0);
+    transition: transform .12s ease-out;
+    background: var(--color-zinc-50);
+    clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 22%, 86% 8%, 39% 69%);
+  }
+  input[type="checkbox"]:hover { border-color: var(--color-indigo-400); }
+  input[type="checkbox"]:checked {
+    background: var(--color-indigo-500);
+    border-color: var(--color-indigo-500);
+    box-shadow: 0 0 0 3px rgb(200 121 74 / 0.15);
+  }
+  input[type="checkbox"]:checked::before { transform: scale(1); }
+  input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-indigo-300); outline-offset: 2px; }
+  input[type="checkbox"]:disabled { opacity: .4; cursor: not-allowed; }
+}

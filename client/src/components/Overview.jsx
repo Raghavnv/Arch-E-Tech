@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { X, Play, Pause, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import Canvas3D from './Canvas3D';
@@ -88,7 +88,9 @@ function ModelSlide({ elements, t }) {
         <p className="rise-in font-mono text-xs text-zinc-400" style={{ animationDelay: '.3s' }}>{t < 0.5 ? 'Without the roof' : 'With the roof on'}</p>
       </div>
       <div className="relative min-h-0 overflow-hidden border border-zinc-800">
-        <Canvas3D elements={elements} timeOfDay={t < 0.5 ? 15 : 18.5} roofStyle={t < 0.5 ? 'none' : 'pitched'} autoRotate />
+        {/* a lighter picture than the Studio's High setting, and daylight the whole way: switching to a night sky
+            mid-slide made laptops drop the 3D view */}
+        <Canvas3D elements={elements} timeOfDay={t < 0.5 ? 15 : 17} roofStyle={t < 0.5 ? 'none' : 'pitched'} autoRotate fixedQuality="balanced" />
       </div>
     </div>
   );
@@ -194,6 +196,17 @@ function OutroSlide({ project, projectId }) {
       </div>
     </div>
   );
+}
+
+// one slide that fails shows a short note and the show carries on, instead of the whole page erroring
+class SlideBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { console.error('Overview slide failed:', error); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div className="flex h-full items-center justify-center text-sm text-zinc-500">This slide couldn't be shown. Press → to carry on.</div>;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -335,7 +348,7 @@ export default function Overview() {
         </div>
       </div>
 
-      <main key={slide.id} className="relative z-10 min-h-0 flex-1 px-6 pb-8 sm:px-12">{body}</main>
+      <main key={slide.id} className="relative z-10 min-h-0 flex-1 px-6 pb-8 sm:px-12"><SlideBoundary>{body}</SlideBoundary></main>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Grid, PointerLockControls, Html, Sky } from '@react-three/drei';
@@ -1673,7 +1673,8 @@ export default function Canvas3D({
   autoRotate = false,          // the camera circles the house on its own (Overview)
   garden = null,               // the saved garden design (utils/landscape design()), drawn round the house
   onToggleWalkthrough,
-  onToggleCeiling
+  onToggleCeiling,
+  fixedQuality = null,         // a set picture quality that isn't saved as the person's choice (Overview)
 }) {
   // walking is done on one storey; looking at the house can stack every floor
   const levels = useMemo(() => {
@@ -1704,8 +1705,20 @@ export default function Canvas3D({
   }, [levels]);
   const [doorsOn, setDoorsOn] = useState(true);
   // how much the picture is worked: High (soft contact shadows, glow, film tone), Balanced, Fast (old laptops, phones)
-  const [quality, setQuality] = useState(() => { try { return localStorage.getItem('studio_3d_quality') || 'high'; } catch { return 'high'; } });
-  useEffect(() => { try { localStorage.setItem('studio_3d_quality', quality); } catch { /* private mode */ } }, [quality]);
+  const [quality, setQuality] = useState(() => { if (fixedQuality) return fixedQuality; try { return localStorage.getItem('studio_3d_quality') || 'high'; } catch { return 'high'; } });
+  useEffect(() => { if (fixedQuality) return; try { localStorage.setItem('studio_3d_quality', quality); } catch { /* private mode */ } }, [quality, fixedQuality]);
+  // if the graphics card drops the 3D view (too much at once on a laptop), start it again a moment later
+  // at a lighter quality instead of crashing the page
+  const [glLost, setGlLost] = useState(false);
+  const [glKey, setGlKey] = useState(0);
+  const watchContext = useCallback(({ gl }) => {
+    gl.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      setGlLost(true);
+      setQuality(q => (q === 'high' ? 'balanced' : 'fast'));
+      setTimeout(() => { setGlKey(k => k + 1); setGlLost(false); }, 800);
+    }, { once: true });
+  }, []);
   useEffect(() => { preloadPBR(); }, []);
   // a high-quality still of this view, path traced: { p: progress 0..1 } while it runs, then the image
   const [still, setStill] = useState(null);
@@ -1741,7 +1754,13 @@ export default function Canvas3D({
 
   return (
     <div className="absolute inset-0 bg-zinc-950 select-none overflow-hidden" id="studio-3d-viewport">
+      {glLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-zinc-950/90 text-sm text-zinc-400">
+          The 3D view is reloading…
+        </div>
+      )}
       <Canvas
+        key={glKey}
         dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isDay ? 1.08 : 0.9 }}
         camera={{
@@ -1751,6 +1770,7 @@ export default function Canvas3D({
           fov: walkthroughMode ? 80 : 45
         }}
         shadows="soft"
+        onCreated={watchContext}
       >
         <color attach="background" args={[bg]} />
         {isDay && !still && <Sky sunPosition={[sunX, sunY, sunZ]} distance={4500} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} mieDirectionalG={0.82} />}

@@ -7,6 +7,7 @@ import {
   ArrowDownToLine,
 } from 'lucide-react';
 import Canvas2D from './Canvas2D';
+import { showAlert } from './AppDialog';
 import Canvas3D from './Canvas3D';
 import { AutoDetectPanel, AiLayoutPanel, ConceptVizPanel, EditPanel, RoomsPanel, BudgetPanel, VastuPanel, RulesPanel, SharePanel, ServicesPanel, MaterialsPanel, ComfortPanel, LoanPanel } from './StudioTools';
 import FeatureDock, { arrangeDock } from './FeatureDock';
@@ -436,7 +437,7 @@ export default function Studio() {
         north: northOf(), renders: renders || [], options, rules, vastu, quantities });
       pdf.save(`${(projectName || 'home').replace(/[^\w-]+/g, '-')}-brochure.pdf`);
     } catch (e) {
-      alert(`Couldn't make the brochure: ${e.message}`);
+      showAlert(e.message, { title: "Couldn't make the brochure", error: true });
     } finally { setExporting(null); }
   };
 
@@ -446,7 +447,7 @@ export default function Studio() {
       const { downloadPlanSheet } = await import('../utils/planSheet');
       downloadPlanSheet(canvasElements, { project: projectName || 'Plan', north: northOf(), site: projectSite, roofStyle, facade: projectFacade });
     } catch (e) {
-      alert(e.message);
+      showAlert(e.message, { error: true });
     } finally {
       setExporting(null);
     }
@@ -470,7 +471,7 @@ export default function Studio() {
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      alert(`Couldn't export the drawing: ${e.message}`);
+      showAlert(e.message, { title: "Couldn't export the drawing", error: true });
     } finally {
       setExporting(null);
     }
@@ -478,7 +479,7 @@ export default function Studio() {
 
   const generatePDFReport = async () => {
     if (canvasElements.length === 0) {
-      alert("Cannot generate report for an empty project.");
+      showAlert("Add some rooms to the plan first, then make the report.", { title: "The plan is empty" });
       return;
     }
     
@@ -561,7 +562,7 @@ export default function Studio() {
       }
     } catch (e) {
       console.error(e);
-      alert("Failed to generate PDF. Check network connection.");
+      showAlert("Check your internet connection and try again.", { title: "Couldn't make the PDF", error: true });
     } finally {
       setIsGeneratingPDF(false);
     }

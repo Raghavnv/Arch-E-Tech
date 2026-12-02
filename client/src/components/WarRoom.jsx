@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Plus, StickyNote, Image as ImageIcon, Palette, Type, MousePointer2, Move, Share2, Users, Download } from 'lucide-react';
+import { showPrompt } from './AppDialog';
 
 const PinterestIcon = ({ className }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -107,8 +108,8 @@ export default function WarRoom() {
     setItems([...items, { id: Date.now().toString(), type: 'note', x: -pan.x/zoom + 300, y: -pan.y/zoom + 300, content: 'New note...', color: 'bg-yellow-200' }]);
   };
   
-  const addImage = () => {
-    const url = prompt("Enter image URL (e.g. Unsplash):", "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=800&auto=format&fit=crop");
+  const addImage = async () => {
+    const url = await showPrompt("Paste the link to an image (for example from Unsplash).", "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=800&auto=format&fit=crop");
     if (url) {
       setItems([...items, { id: Date.now().toString(), type: 'image', x: -pan.x/zoom + 400, y: -pan.y/zoom + 300, content: url }]);
     }

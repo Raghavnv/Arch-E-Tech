@@ -4,6 +4,7 @@ import LandingPage from './components/LandingPage';
 import Auth from './components/Auth';
 import BackgroundPattern from './components/BackgroundPattern';
 import ErrorBoundary from './components/ErrorBoundary';
+import { DialogHost } from './components/AppDialog';
 import { useLocation } from 'react-router-dom';
 
 // pages load when first visited, so the landing page and sign-in don't download the 3D engine and every tool
@@ -53,6 +54,7 @@ function App() {
         </Routes>
         </Suspense>
         </RoutedBoundary>
+        <DialogHost />
       </div>
     </Router>
   );

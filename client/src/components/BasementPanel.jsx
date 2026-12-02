@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowDownToLine, Check, Loader2, Trash2, X as XIcon } from 'lucide-react';
 import { Panel } from './StudioTools';
 import BasementOptions, { DEFAULT_BASEMENT } from './BasementOptions';
+import { showConfirm } from './AppDialog';
 
 /*
  * The basement: add one under the house (or redraw it), and see how cars get down, what is below
@@ -49,7 +50,7 @@ export default function BasementPanel({ report: r, notes = [], has, onApply, onR
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}{has ? 'Redraw the basement' : 'Add a basement'}
         </button>
         {has && (
-          <button type="button" disabled={busy} onClick={() => window.confirm('Remove the basement, its ramp and its stair?') && run(onRemove)}
+          <button type="button" disabled={busy} onClick={async () => { if (await showConfirm('The basement, its ramp and its stair will be removed.', { title: 'Remove the basement?', danger: true, okLabel: 'Remove' })) run(onRemove); }}
             className="flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:border-rose-500/60 hover:text-rose-200">
             <Trash2 className="h-3.5 w-3.5" /> Remove
           </button>

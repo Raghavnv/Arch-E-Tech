@@ -11,6 +11,7 @@ import { drawSymbol } from '../utils/planSymbols';
 import { HouseModel } from './Canvas3D';
 import { formatArea, formatMoney, isImperial } from '../utils/units';
 import { registerMaterials } from '../utils/materialScan';
+import { showConfirm } from './AppDialog';
 
 /*
  * Room Designer: furnish one room yourself. Pick pieces from the catalogue, drag them where you want
@@ -451,7 +452,7 @@ export default function RoomDesigner() {
     navigate(path);
   };
   const switchRoom = async (id) => {
-    if (save === 'dirty' && !window.confirm('Save this room before switching?')) return;
+    if (save === 'dirty' && !(await showConfirm('Your changes to this room will be saved before you switch.', { title: 'Save this room?', okLabel: 'Save and switch' }))) return;
     if (save === 'dirty') await saveRoom();
     setParams({ projectId, room: id });
   };

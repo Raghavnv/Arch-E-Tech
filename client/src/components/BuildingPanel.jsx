@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Building2, Check, Wand2, X as XIcon } from 'lucide-react';
 import { Panel } from './StudioTools';
+import { showConfirm } from './AppDialog';
 
 /*
  * The block of flats in numbers: every flat with its carpet area, and the building against the
@@ -14,7 +15,7 @@ export default function BuildingPanel({ building: b, notes = [], changes = [], o
   if (!b) return null;
   const failing = b.checks.filter(c => FIXABLE.includes(c.name) && c.status !== 'pass');
   const fix = async () => {
-    if (!window.confirm('Redraw the building to meet the rules? Changes you made to the plan will be replaced.')) return;
+    if (!(await showConfirm('Changes you made to the plan will be replaced.', { title: 'Redraw the building to meet the rules?', okLabel: 'Redraw' }))) return;
     setBusy(true); setErr('');
     try { await onFix(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };

@@ -5,6 +5,7 @@ import { computeCosts } from '../utils/costs';
 import { assessComfort } from '../utils/comfort';
 import { formatArea, currencyRate, CURRENCY } from '../utils/units';
 import { lakh, rupees, emiForCost, loanSettings } from '../utils/loan';
+import { showConfirm } from './AppDialog';
 
 /*
  * Compare options: two or more versions of the house side by side (the plan on screen and the options
@@ -169,7 +170,7 @@ export default function CompareOptions({ projectId, apiUrl, elements, site, onUs
     await load();
   });
   const remove = (c) => run(`del${c.id}`, async () => {
-    if (!window.confirm(`Delete ${c.name}? Its votes go with it.`)) return;
+    if (!(await showConfirm(`${c.name} and its votes will be deleted.`, { title: `Delete ${c.name}?`, danger: true }))) return;
     await call(`/api/projects/${projectId}/options/${c.id}`, { method: 'DELETE' });
     await load();
   });
