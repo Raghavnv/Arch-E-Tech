@@ -164,6 +164,8 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     # the parking is as deep as its bays (the level drive beside the house runs from the garage door back
     # to it), so a short ramp still leaves the front of the basement for the lobby, stair and rooms
     park_top = max(hy0, min(y_b, hy1, pb + max(1, bays) * BAY_W * U)) if access else hy0
+    if access == "front":
+        park_top = y_b                                            # the parking runs up to the garage door
     pit = y_road - LANDING * U
     regs = []                                                     # [tag, kind, name, x0, y0, x1, y1]
     if access:

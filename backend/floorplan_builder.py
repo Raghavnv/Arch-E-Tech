@@ -116,6 +116,18 @@ def parse_prompt(prompt: str) -> dict:
     m = re.search(r"\b" + _NUM + r"\s*[- ]?\s*(?:bhk|bed\s*rooms?\b|beds?\b|brs?\b|bds?\b)", t)
     if m:
         out["bedrooms"] = _to_int(m.group(1))
+    else:
+        # "4 small bedrooms", "3 spacious bedrooms", "2 kids' bedrooms ... and 1 master"
+        m = re.search(r"\b" + _NUM + r"\s+(?:(?:small|big|large|spacious|cosy|cozy|kids?'?s?|children'?s?|guest|double|single|"
+                      r"twin|extra|en-?suite|attached)\s+){1,2}bed\s*rooms?\b", t)
+        if m:
+            out["bedrooms"] = _to_int(m.group(1))
+            extra = re.search(r"\b" + _NUM + r"\s+master\b", t)
+            if extra and re.search(r"small|kids?|children|guest|bunk", m.group(0)):
+                out["bedrooms"] += _to_int(extra.group(1)) or 0      # those, plus the master
+    # "each bedroom with an ensuite", "every bedroom has its own bathroom"
+    out["ensuite_all"] = bool(re.search(r"\b(?:each|every|all(?:\s+the)?)\s+(?:of\s+the\s+)?bed\s*rooms?\s+(?:with|has|have|gets?|having)\s+"
+                                      r"(?:an?\s+|its\s+own\s+|their\s+own\s+)?(?:en-?suite|attached|own\s+bath|bath|toilet|washroom)", t))
     m = re.search(_NUM + r"\s*[- ]?\s*(?:bath(?:room)?s?\b|ba\b|toilets?)", t)
     if m:
         out["bathrooms"] = _to_int(m.group(1))
@@ -204,20 +216,22 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
         beds = asked or llm_beds or 2
     if p["studio"] and not p["bedrooms"]:
         beds = 1
-    beds = int(_clamp(beds, 1, 6))
+    beds = int(_clamp(beds, 1, 10))
 
     if p["bathrooms"]:
         baths = p["bathrooms"]
     elif count("bathroom"):
         baths = count("bathroom")
     else:
-        baths = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3, 6: 4}[beds]
+        baths = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3, 6: 4}.get(beds, beds - 2)
+    if p.get("ensuite_all"):
+        baths = max(baths, beds)
     if not p["bathrooms"]:
         if p["extra_bath"]:
             baths += 1                      # "an extra common bathroom" on top of the usual count
         elif p["common_bath"] and baths < 2 and beds > 1:
             baths = 2                       # the master's ensuite plus a common one
-    baths = int(_clamp(baths, 1, 6))
+    baths = int(_clamp(baths, 1, 10))
     powders = int(_clamp(p["powder"], 0, 2))
 
     want_dining = bool(count("dining")) or p["dining"] or beds >= 2

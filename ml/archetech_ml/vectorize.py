@@ -263,7 +263,41 @@ def _text_in_rooms(texts, labels, m):
             x, y = m[0, 0] * x + m[0, 1] * y + m[0, 2], m[1, 0] * x + m[1, 1] * y + m[1, 2]
         xi, yi = int(round(x)), int(round(y))
         if 0 <= xi < W and 0 <= yi < H and labels[yi, xi] > 0:
-            out.setdefault(int(labels[yi, xi]), []).append(t)
+            out.setdefault(int(labels[yi, xi]), []).append({**t, "sx": x, "sy": y})   # sx, sy: straightened
+    return out
+
+
+def _split_open(rooms, texts_by_room, px_per_m, min_m=1.5):
+    """An open-plan area with no walls between its parts ("LIVING", "DINING", "KITCHEN" written in one
+    space) is split into a room per name, cut across its long side halfway between the names. Each part
+    gets its own name to type it by. Parts narrower than `min_m` are not split off."""
+    out = []
+    for r in rooms:
+        kind, x, y, w, h, area, comp = r
+        items, seen = [], set()
+        for t in texts_by_room.get(comp, []):
+            k = room_kind(t["text"])
+            if k and k not in seen and k not in OUTDOOR_KINDS and "sx" in t:
+                seen.add(k)
+                items.append(t)
+        if len(items) < 2:
+            out.append(r)
+            continue
+        along_x = w >= h
+        items.sort(key=lambda t: t["sx"] if along_x else t["sy"])
+        pos = [t["sx"] if along_x else t["sy"] for t in items]
+        lo, hi = (x, x + w) if along_x else (y, y + h)
+        cuts = [lo] + [(a + b) / 2 for a, b in zip(pos, pos[1:])] + [hi]
+        if any(b - a < min_m * px_per_m for a, b in zip(cuts, cuts[1:])):
+            out.append(r)
+            continue
+        for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
+            key = f"{comp}:{i}"
+            texts_by_room[key] = [items[i]]
+            if along_x:
+                out.append((kind, a, y, b - a, h, area * (b - a) / max(1, w), key))
+            else:
+                out.append((kind, x, a, w, b - a, area * (b - a) / max(1, h), key))
     return out
 
 
@@ -297,6 +331,43 @@ def _scale_from_text(rooms, texts_by_room, fallback=None):
     if len(good) == 1 and fallback and not 0.6 <= est / fallback <= 1.6:
         return None
     return est
+
+
+def _untangle(rooms):
+    """Rooms are drawn as boxes round their floor area, so an L-shaped room's box runs over its
+    neighbours. The squarest rooms keep their boxes; each other room is cut back to the biggest part of
+    its box the earlier ones leave free. Rooms left with almost nothing are dropped."""
+    def fill(r):
+        return r[5] / max(1.0, r[3] * r[4])
+
+    def minus(b, h):
+        x0, y0, x1, y1 = b
+        hx0, hy0, hx1, hy1 = h
+        ix0, iy0, ix1, iy1 = max(x0, hx0), max(y0, hy0), min(x1, hx1), min(y1, hy1)
+        if ix0 >= ix1 or iy0 >= iy1:
+            return [b]
+        out = []
+        if iy0 > y0: out.append((x0, y0, x1, iy0))
+        if iy1 < y1: out.append((x0, iy1, x1, y1))
+        if ix0 > x0: out.append((x0, y0, ix0, y1))
+        if ix1 < x1: out.append((ix1, y0, x1, y1))
+        return out
+
+    kept, boxes = [], []
+    for r in sorted(rooms, key=fill, reverse=True):
+        kind, x, y, w, h, area, comp = r
+        b = (x, y, x + w, y + h)
+        pieces = [b]
+        for o in boxes:
+            pieces = [q for p in pieces for q in minus(p, o)]
+        if not pieces:
+            continue
+        x0, y0, x1, y1 = max(pieces, key=lambda q: (q[2] - q[0]) * (q[3] - q[1]))
+        if (x1 - x0) * (y1 - y0) < 0.35 * w * h or min(x1 - x0, y1 - y0) < 0.3 * min(w, h):
+            continue
+        boxes.append((x0, y0, x1, y1))
+        kept.append((kind, x0, y0, x1 - x0, y1 - y0, min(area, (x1 - x0) * (y1 - y0)), comp))
+    return kept
 
 
 def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = WALL_M, deskew: bool = True,
@@ -362,12 +433,15 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
 
     def line(kind, seg, thick, **extra):
         x0, y0, x1, y1 = seg
+        x0, x1 = sorted((x0, x1))                               # left to right, top to bottom, so the
+        y0, y1 = sorted((y0, y1))                               # length never comes out negative
         if y0 == y1:
             return {"id": _id(kind), "type": kind, "left": ux(x0), "top": uy(y0), "width": max(1, ux(x1) - ux(x0)),
                     "height": thick, "angle": 0, **extra}
         return {"id": _id(kind), "type": kind, "left": ux(x0), "top": uy(y0), "width": max(1, uy(y1) - uy(y0)),
                 "height": thick, "angle": 90, **extra}
 
+    rooms = _split_open(_untangle(rooms), texts_by_room, px_per_m)
     # room types: a readable name inside the room wins; otherwise the model's majority class
     typed = []
     for r in rooms:
@@ -408,7 +482,8 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
                          "area": round(area / px_per_m ** 2, 1), "left": ux(x),
                          "top": int(round((uy(y) + uy(y + hgt)) / 2)),
                          "width": max(1, ux(x + w) - ux(x)), "height": max(1, uy(y + hgt) - uy(y)), "angle": 0})
-    elements += [line("wall", s, 8) for s in walls]
+    # a scrap of wall shorter than 0.3 m once scaled is noise from a corner, not a wall
+    elements += [w for w in (line("wall", s, 8) for s in walls) if w["width"] >= 0.3 * U]
     for seg in _openings(mask, C["door"], walls, t):
         elements.append(line("door", seg, 5, swing=1, hinge=1))
     for seg in _openings(mask, C["window"], walls, t):

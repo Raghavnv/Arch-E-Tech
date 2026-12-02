@@ -131,8 +131,9 @@ def floor_programs(program: list[fb.Room], split: list[int], baths_total: int, p
         else:
             # a family lounge at the top of the stairs; the generator needs a kitchen-sized room too,
             # which becomes a balcony or a study afterwards
-            rooms.append(_room("living", max(14.0, area("living", 24) * 0.65)))
-            rooms.append(_room("kitchen", 8.0))
+            # sized to the bedrooms it serves, so a floor with one bedroom gets a landing lounge, not a second living room
+            rooms.append(_room("living", max(12.0, min(area("living", 24) * 0.65, 8.0 + 4.0 * beds))))
+            rooms.append(_room("kitchen", 6.0))
         # the generator expects one master per floor; it is renamed to a plain bedroom off the master floor
         for i in range(beds):
             kind = "master_bedroom" if i == 0 else "bedroom"
@@ -143,6 +144,17 @@ def floor_programs(program: list[fb.Room], split: list[int], baths_total: int, p
             for _ in range(powders):
                 rooms.append(_room("bathroom", 3.6))
         programs.append(rooms)
+    # the lounges and stand-in rooms upstairs come on top of the brief: take that area back off the other
+    # rooms, so the house still adds up to what was asked for (never below the building-code minimums)
+    asked = sum(r.area for r in program)
+    now = sum(r.area for rs in programs for r in rs)
+    if asked and now > asked * 1.04:
+        flex = sum(r.area for rs in programs for r in rs if r.kind not in ("bathroom",))
+        k = max(0.7, 1 - (now - asked) / max(1.0, flex))
+        for rs in programs:
+            for r in rs:
+                if r.kind != "bathroom":
+                    r.area = max(fb.NBC_MIN.get(r.kind, fb.KIND_SPEC[r.kind][1] * 0.8), r.area * k)
     return programs, master_floor
 
 

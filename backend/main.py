@@ -956,6 +956,10 @@ async def generate_floor_plan(payload: AIPrompt):
             res["notes"] = (res.get("notes") or []) + notes
         except ValueError as e:
             res["notes"] = (res.get("notes") or []) + [f"No basement: {e}"]
+    # last: nothing left standing in a doorway
+    if isinstance(res, dict) and res.get("elements"):
+        import plan_audit
+        res["elements"], _ = plan_audit.clear_doorways(res["elements"])
     return res
 
 

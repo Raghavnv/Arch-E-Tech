@@ -473,3 +473,28 @@ class PromptTest(unittest.TestCase):
         w = pa.outdoor_wishes("two floors, two balconies, a balcony off the master bedroom and a front patio")
         self.assertEqual((w["balconies"], w["balcony_off"], w["patio_side"]), (2, "master_bedroom", "front"))
         self.assertTrue(pa.outdoor_wishes("single storey with a courtyard")["courtyard"])
+
+
+class GeneratedPlansAudit(unittest.TestCase):
+    """Whole houses from varied prompts, checked like a person would: nothing overlapping, every room
+    reachable, doors and windows on walls, furniture in its room and out of the doorways, stairs where
+    the floor above expects them, and the rooms that were asked for."""
+
+    CASES = [
+        ("4 small bedrooms with bunk beds for kids, 1 master, 1600 sq ft, single storey", {}, dict(bedrooms=5, floors=1)),
+        ("8 bedroom guest house 4800 sq ft two floors each bedroom with an ensuite", {}, dict(bedrooms=8, bathrooms=8, floors=2)),
+        ("3 bedroom bungalow 2200 sq ft with a patio off the living room and a study", {"outdoor": {"patio": True}}, dict(bedrooms=3, floors=1)),
+        ("2 storey 4 bed home 2200 sq ft, 1-3 split, balcony, terrace", {"outdoor": {"balcony": True, "terrace": True}}, dict(bedrooms=4, floors=2)),
+        ("5 bedroom 3 floor house 3600 sq ft, 1-2-2, family lounge", {}, dict(bedrooms=5, floors=3)),
+        ("4 bedroom 2400 sq ft house with a basement for 2 cars, two floors", {"basement": {"cars": 2, "uses": ["store"]}}, dict(bedrooms=4, floors=2)),
+    ]
+
+    def test_plans_have_no_structural_problems(self):
+        import asyncio
+        import main
+        from plan_audit import audit
+        for prompt, extra, want in self.CASES:
+            for _ in range(2):
+                res = asyncio.run(main.generate_floor_plan(main.AIPrompt(prompt=prompt, **extra)))
+                probs = audit(res["elements"], want)
+                self.assertEqual(probs, [], f"{prompt}: {probs}")
