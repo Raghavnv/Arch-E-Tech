@@ -405,6 +405,9 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
   // finishes on one face only: one, or a list (a wall shared by several rooms, each its own colour)
   const listOf = (v) => (Array.isArray(v) ? v : v ? [v] : []);
   const rotY = -((angle || 0) * Math.PI) / 180;
+  // walls meeting at a corner overlap; their tops sit a hair apart so they don't flicker into each other
+  const topJit = useMemo(() => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 997; return (h % 9) * 0.0012; }, [id]);
+  const H = WALL_HEIGHT + topJit;
 
   // Build segments
   const segments = [];
@@ -420,13 +423,13 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
       segments.push(
         <mesh
           key={`wall-seg-${idx}`}
-          position={[x0 + centerS * ux, WALL_HEIGHT / 2, z0 + centerS * uz]}
+          position={[x0 + centerS * ux, H / 2, z0 + centerS * uz]}
           rotation={[0, rotY, 0]}
           castShadow
           receiveShadow
           onClick={(e) => { e.stopPropagation(); if (e.delta <= 4) onPaint?.(id, faceSide(e)); }}
         >
-          <boxGeometry args={[segLen, WALL_HEIGHT, depth]} />
+          <boxGeometry args={[segLen, H, depth - topJit]} />
           <WallMaterial matProps={matProps} />
         </mesh>
       );
@@ -595,13 +598,13 @@ function ArchitecturalWall({ wall, onPaint, rooms = [] }) {
     segments.push(
       <mesh
         key="wall-final-seg"
-        position={[x0 + centerS * ux, WALL_HEIGHT / 2, z0 + centerS * uz]}
+        position={[x0 + centerS * ux, H / 2, z0 + centerS * uz]}
         rotation={[0, rotY, 0]}
         castShadow
         receiveShadow
         onClick={(e) => { e.stopPropagation(); if (e.delta <= 4) onPaint?.(id, faceSide(e)); }}
       >
-        <boxGeometry args={[segLen, WALL_HEIGHT, depth]} />
+        <boxGeometry args={[segLen, H, depth - topJit]} />
         <WallMaterial matProps={matProps} />
       </mesh>
     );
@@ -1021,12 +1024,14 @@ function ProceduralRailing({ el }) {
 
 const roomRect = (r) => ({ x: r.left * SCALE, z: (r.top - r.height / 2) * SCALE, w: r.width * SCALE, d: r.height * SCALE });
 
+// a flight's footprint, whichever way it runs from its foot (left, top): 0°, 90°, 180° or 270°
 function stairRect(st) {
   const L = (st.width || 0) * SCALE, W = (st.height || 0) * SCALE;
   const x = (st.left || 0) * SCALE, z = (st.top || 0) * SCALE;
-  return Math.abs(Math.sin(((st.angle || 0) * Math.PI) / 180)) > 0.5
-    ? { x: x - W / 2, z, w: W, d: L }
-    : { x, z: z - W / 2, w: L, d: W };
+  const a = ((st.angle || 0) * Math.PI) / 180, ex = x + L * Math.cos(a), ez = z + L * Math.sin(a);
+  return Math.abs(Math.sin(a)) > 0.5
+    ? { x: x - W / 2, z: Math.min(z, ez), w: W, d: L }
+    : { x: Math.min(x, ex), z: z - W / 2, w: L, d: W };
 }
 
 /** A rectangle with a hole cut out, as up to four rectangles. */
@@ -1045,11 +1050,15 @@ function rectMinus(r, h) {
 const cutAll = (rects, holes) => holes.reduce((acc, h) => acc.flatMap(r => rectMinus(r, h)), rects);
 
 /** The floor slab under an upper storey, with the stairwell left open. */
+// overlapping boxes with faces in the same plane flicker (z-fighting): each piece is nudged by a hair
+const nudge = (i) => (i % 12) * 0.0015;
+
 function StoreySlab({ rooms, holes }) {
   const pieces = cutAll(rooms.map(roomRect), holes);
+  // just inside the slab the storey below already draws, so only overhangs show
   return pieces.map((p, i) => (
-    <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} castShadow receiveShadow>
-      <boxGeometry args={[p.w + 0.2, 0.2, p.d + 0.2]} />
+    <mesh key={i} position={[p.x + p.w / 2, -0.1 + nudge(i), p.z + p.d / 2]} castShadow receiveShadow>
+      <boxGeometry args={[p.w + 0.18 - nudge(i), 0.18 - nudge(i), p.d + 0.18 - nudge(i)]} />
       <meshStandardMaterial color="#d6d0c6" roughness={0.85} />
     </mesh>
   ));
@@ -1222,7 +1231,7 @@ function DevHandle() {
 }
 
 /** One storey: everything drawn on that floor, lifted to its height. */
-function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
+function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [] }) {
   const { wallData, standaloneOpenings, furniture, stairs, stairHoles, railings } = useProcessedArchitecture(elements);
   const roomRects = useMemo(() => elements.filter(el => el && el.type === 'room' && !OPEN_AIR.has(el.kind)).map(roomRect), [elements]);
   const rooms = useMemo(() => elements.filter(el => el && el.type === 'room'), [elements]);
@@ -1244,13 +1253,21 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
   }, [elements, furniture]);
   // the slab above this storey is cut where the stairs from here come up
   const holesAbove = useMemo(() => stairs.map(stairRect), [stairs]);
-  const holesHere = useMemo(() => stairHoles.filter(s => s.arrival).map(stairRect), [stairHoles]);
+  // the opening in this floor: wherever the stairs from the storey below come up (the arrival copies saved
+  // on this floor can be out of date once the flight is moved, so they only count when nothing is below)
+  const holesHere = useMemo(() => {
+    const fromBelow = below.filter(e => e && e.type === 'stairs' && !e.arrival);
+    return (fromBelow.length ? fromBelow : stairHoles.filter(s => s.arrival)).map(stairRect);
+  }, [below, stairHoles]);
   const lightsOn = roofStyle !== 'none' || !isTop;
   return (
     <DayContext.Provider value={isDay}>
     <group position={[0, levelY(level), 0]}>
       {level > 1 && <StoreySlab rooms={rooms} holes={holesHere} />}
-      {rooms.filter(r => r.kind !== 'ramp' && r.kind !== 'carlift').map((room, i) => <RoomFloor key={room.id || i} room={room} holes={holesHere} />)}
+      {/* neighbouring rooms' floors overlap a little under the walls: each sits a hair higher so they don't flicker */}
+      {rooms.filter(r => r.kind !== 'ramp' && r.kind !== 'carlift').map((room, i) => (
+        <group key={room.id || i} position={[0, (i % 8) * 0.0009, 0]}><RoomFloor room={room} holes={holesHere} /></group>
+      ))}
       {rooms.filter(r => r.kind === 'ramp').map((r, i) => <CarRamp key={r.id || i} room={r} />)}
       {rooms.filter(r => r.kind === 'carlift').map((r, i) => <CarLift key={r.id || i} room={r} />)}
       {wallData.map(wall => <ArchitecturalWall key={wall.id} wall={wall} onPaint={onPaint} rooms={roomRects} />)}
@@ -1263,8 +1280,8 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay }) {
       {lightsOn && <CeilingsAndLights rooms={rooms} holes={holesAbove} isDay={isDay} withCeiling={isTop} />}
       {/* a lower floor is roofed by the floor above, and by a terrace slab wherever nothing is built on it */}
       {!isTop && cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind)).map(roomRect), holesAbove).map((p, i) => (
-        <mesh key={`t-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1, p.z + p.d / 2]} castShadow receiveShadow>
-          <boxGeometry args={[p.w + 0.2, 0.2, p.d + 0.2]} />
+        <mesh key={`t-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1 + nudge(i) / 2, p.z + p.d / 2]} castShadow receiveShadow>
+          <boxGeometry args={[p.w + 0.2 - nudge(i), 0.2 + nudge(i), p.d + 0.2 - nudge(i)]} />
           <CeilingMaterial color="#efece6" />
         </mesh>
       ))}
@@ -1284,7 +1301,7 @@ export function HouseModel({ elements, roofStyle = 'pitched', isDay = true, faca
   return (
     <FacadeContext.Provider value={facade}>
       {levels.map(({ level, elements: els }, i) => (
-        <Storey key={level} elements={els} level={level} isTop={i === levels.length - 1} roofStyle={roofStyle} isDay={isDay} />
+        <Storey key={level} elements={els} level={level} isTop={i === levels.length - 1} roofStyle={roofStyle} isDay={isDay} below={levels[i - 1]?.elements} />
       ))}
     </FacadeContext.Provider>
   );
@@ -1732,6 +1749,9 @@ export default function Canvas3D({
   }, []);
   // the ground is open where a ramp goes down to the basement
   const rampHoles = useMemo(() => elements.filter(e => e && e.type === 'room' && e.kind === 'ramp' && (e.floor || 1) === 1).map(roomRect), [elements]);
+  // the ground, paving and foundation are open over the basement stair as well as the ramp
+  const groundHoles = useMemo(() => [...rampHoles,
+    ...elements.filter(e => e && e.type === 'stairs' && !e.arrival && (e.floor || 1) < 1).map(stairRect)], [elements, rampHoles]);
   const gardenOn = !!garden && !garden.error && showGarden;
 
   // Sun calculation using SunCalc
@@ -1767,7 +1787,10 @@ export default function Canvas3D({
           // the orbit camera stands back in proportion to the house, so small and large plans both fill the view
           position: walkthroughMode ? [bounds.centerX, PLAYER_HEIGHT, bounds.maxZ + 4]
             : [bounds.centerX, Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height, bounds.centerZ + Math.max(bounds.width, bounds.depth) * 0.7 + 4 + height],
-          fov: walkthroughMode ? 80 : 45
+          fov: walkthroughMode ? 80 : 45,
+          // a nearer far plane and a less tiny near one: more depth precision, so floors and walls stop flickering
+          near: 0.15,
+          far: 600,
         }}
         shadows="soft"
         onCreated={watchContext}
@@ -1775,7 +1798,7 @@ export default function Canvas3D({
         <color attach="background" args={[bg]} />
         {isDay && !still && <Sky sunPosition={[sunX, sunY, sunZ]} distance={4500} turbidity={5} rayleigh={1.1} mieCoefficient={0.004} mieDirectionalG={0.82} />}
         <fog attach="fog" args={[isDay ? '#c6d2dc' : bg, span * 5, span * 16]} />
-        {quality !== 'fast' && <Ground holes={rampHoles} center={[bounds.centerX, bounds.centerZ]} />}
+        {quality !== 'fast' && <Ground holes={groundHoles} center={[bounds.centerX, bounds.centerZ]} />}
 
         {/* sky and ground bounce, then the sun with shadows sized to the house */}
         <hemisphereLight args={[isDay ? '#dfe8f5' : '#22304f', isDay ? '#6b5a48' : '#0b0b10', isDay ? 0.55 : 0.12]} />
@@ -1809,13 +1832,13 @@ export default function Canvas3D({
           cellSize={0.5}
         />}
 
-        {gardenOn && <Garden3D garden={garden} holes={rampHoles} />}
+        {gardenOn && <Garden3D garden={garden} holes={groundHoles} />}
 
         {/* foundation under the whole house */}
         {!gardenOn && (quality === 'fast'
-          ? cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], rampHoles).map((p, i) => (
+          ? cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], groundHoles).map((p, i) => (
             <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow><boxGeometry args={[p.w, 0.2, p.d]} /><meshStandardMaterial color="#2a2724" roughness={0.9} /></mesh>))
-          : cutAll(apronPieces, rampHoles).map((p, i) => <Apron key={i} p={p} />))}
+          : cutAll(apronPieces, groundHoles).map((p, i) => <Apron key={i} p={p} />))}
         {quality !== 'fast' && <Plinth edges={plinthEdges} doors={(levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'door')} />}
 
         <FacadeContext.Provider value={facade}>
@@ -1831,6 +1854,7 @@ export default function Canvas3D({
             onPaint={onPaint}
             roofStyle={roofStyle}
             isDay={isDay}
+            below={levels[i - 1]?.elements}
           />
         ))}
         </QualityContext.Provider>
@@ -2058,6 +2082,10 @@ function CarRamp({ room }) {
   const Ls = L - landing, len = Math.hypot(Ls, drop), theta = Math.atan2(drop, Ls);
   const yaw = Math.atan2(-sx, -sy);
   const ribs = Math.floor(len / 0.35);
+  const isDay = useContext(DayContext);
+  // covered from where the slope is 2.4 m down (a car's headroom under a 0.24 m slab) to the bottom
+  const coverFrom = landing + Math.min(1, 2.4 / drop) * Ls;
+  const lampCount = Math.max(2, Math.round(Ls / 2.5));
   return (
     <group position={[r.x + r.w / 2, 0, r.z + r.d / 2]} rotation={[0, yaw, 0]}>
       {/* landing */}
@@ -2090,6 +2118,68 @@ function CarRamp({ room }) {
         <boxGeometry args={[W, 0.03, 0.3]} />
         <meshStandardMaterial color="#2a2a2a" metalness={0.6} roughness={0.5} />
       </mesh>
+      {/* the lower end runs under the house: a covered slab over it from where a car has headroom, lit in
+          its soffit, to the garage door at the bottom */}
+      {coverFrom < L && (
+        <group position={[0, 0, -L / 2 + (L - coverFrom) / 2]}>
+          <mesh position={[0, -0.12, 0]} castShadow receiveShadow>
+            <boxGeometry args={[across + 0.1, 0.24, L - coverFrom]} />
+            <meshStandardMaterial color="#d6d0c6" roughness={0.85} />
+          </mesh>
+          {/* a band along the front edge of the cover */}
+          <mesh position={[0, -0.32, (L - coverFrom) / 2 - 0.1]}>
+            <boxGeometry args={[across + 0.1, 0.18, 0.2]} />
+            <meshStandardMaterial color="#9c968c" roughness={0.8} />
+          </mesh>
+          {Array.from({ length: Math.max(1, Math.round((L - coverFrom) / 2.4)) }).map((_, i, arr) => (
+            <mesh key={i} position={[0, -0.25, -(L - coverFrom) / 2 + ((i + 0.5) / arr.length) * (L - coverFrom)]}>
+              <boxGeometry args={[0.9, 0.02, 0.12]} />
+              <meshStandardMaterial color="#fff6e0" emissive="#ffe2a8" emissiveIntensity={isDay ? 0.6 : 2.2} />
+            </mesh>
+          ))}
+          <pointLight position={[0, -0.6, 0]} intensity={isDay ? 0.6 : 4} distance={L - coverFrom + 3} decay={1.6} color="#ffe2b0" />
+        </group>
+      )}
+      {/* wall lights down both sides, just above the slope */}
+      {Array.from({ length: lampCount }).map((_, i) => {
+        const u = landing + ((i + 0.5) / lampCount) * Ls;                    // metres from the top
+        const y = -drop * Math.max(0, (u - landing) / Ls) + 1.1;
+        return [-1, 1].map(side => (
+          <mesh key={`${i}${side}`} position={[side * (W / 2 - 0.02), y, L / 2 - u]}>
+            <boxGeometry args={[0.04, 0.08, 0.22]} />
+            <meshStandardMaterial color="#fff6e0" emissive="#ffd99a" emissiveIntensity={isDay ? 0.5 : 2.4} />
+          </mesh>
+        ));
+      })}
+      {!isDay && <pointLight position={[0, -drop / 2 + 1.2, -L / 2 + Ls / 2]} intensity={3} distance={Ls} decay={1.4} color="#ffd9a0" />}
+      {/* the gate at the road: two pillars with lamps and a sliding steel gate across the drive */}
+      {room.gate !== false && (
+        <group position={[0, 0, L / 2]}>
+          {[-1, 1].map(side => (
+            <group key={side} position={[side * (across / 2 + 0.05), 0, 0]}>
+              <mesh position={[0, 0.85, 0]} castShadow>
+                <boxGeometry args={[0.4, 1.7, 0.4]} />
+                <meshStandardMaterial color="#9c968c" roughness={0.85} />
+              </mesh>
+              <mesh position={[0, 1.78, 0]}>
+                <boxGeometry args={[0.24, 0.16, 0.24]} />
+                <meshStandardMaterial color="#fff3d6" emissive="#ffdca0" emissiveIntensity={isDay ? 0.4 : 2.6} />
+              </mesh>
+            </group>
+          ))}
+          <group position={[0, 0, 0.05]}>
+            <mesh position={[0, 1.45, 0]} castShadow><boxGeometry args={[W, 0.06, 0.05]} /><meshStandardMaterial color="#2a2724" metalness={0.6} roughness={0.4} /></mesh>
+            <mesh position={[0, 0.12, 0]} castShadow><boxGeometry args={[W, 0.06, 0.05]} /><meshStandardMaterial color="#2a2724" metalness={0.6} roughness={0.4} /></mesh>
+            {Array.from({ length: Math.round(W / 0.14) }).map((_, i, arr) => (
+              <mesh key={i} position={[-W / 2 + ((i + 0.5) / arr.length) * W, 0.78, 0]} castShadow>
+                <boxGeometry args={[0.025, 1.3, 0.025]} />
+                <meshStandardMaterial color="#2a2724" metalness={0.6} roughness={0.4} />
+              </mesh>
+            ))}
+          </group>
+          {!isDay && <pointLight position={[0, 2.2, 0.6]} intensity={2} distance={7} decay={1.6} color="#ffdca0" />}
+        </group>
+      )}
       {/* retaining walls, 0.9 m above the ground at the top as a parapet with a coping */}
       {[-1, 1].map(side => (
         <group key={side} position={[side * (W / 2 + wallT / 2), 0, 0]}>

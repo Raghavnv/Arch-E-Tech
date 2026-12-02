@@ -62,6 +62,27 @@ const planSignature = (list) => JSON.stringify((list || []).map(el => [
   el.sides || null, el.ceiling || null, el.flooring || null, el.frame || null, el.treatment || null, el.fabric || null, el.colors || null,
 ]));
 
+
+// A flight is drawn on two floors: the stairs where it starts and a copy where it arrives on the floor
+// above. Moving, turning or resizing it on one floor moves its other half too, so the opening upstairs
+// (or down to the basement) always matches.
+const STAIR_KEYS = ['left', 'top', 'angle', 'width', 'height'];
+function linkStairs(others, before, after, floor) {
+  const floorsNow = [...new Set([...others.map(e => e.floor || 1), floor])].sort((a, b) => a - b);
+  const at = floorsNow.indexOf(floor);
+  const near = new Set([floorsNow[at - 1], floorsNow[at + 1]].filter(f => f != null));
+  const was = new Map(before.filter(e => e.type === 'stairs').map(e => [e.id, e]));
+  const moves = after.filter(e => e.type === 'stairs' && was.has(e.id)
+    && STAIR_KEYS.some(k => Math.abs((e[k] || 0) - (was.get(e.id)[k] || 0)) > 0.01));
+  if (!moves.length) return others;
+  const same = (a, b) => STAIR_KEYS.every(k => Math.abs((a[k] || 0) - (b[k] || 0)) < 1.5);
+  return others.map(o => {
+    if (o.type !== 'stairs' || !near.has(o.floor || 1)) return o;
+    const m = moves.find(e => same(o, was.get(e.id)));
+    return m ? { ...o, ...Object.fromEntries(STAIR_KEYS.map(k => [k, m[k]])) } : o;
+  });
+}
+
 export default function Studio() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -128,7 +149,8 @@ export default function Studio() {
   const setFloorElements = (next) => setCanvasElements(prev => {
     const mine = prev.filter(el => floorOf(el) === activeFloor);
     const list = typeof next === 'function' ? next(mine) : next;
-    return [...prev.filter(el => floorOf(el) !== activeFloor), ...list.map(el => ({ ...el, floor: activeFloor }))];
+    const others = linkStairs(prev.filter(el => floorOf(el) !== activeFloor), mine, list, activeFloor);
+    return [...others, ...list.map(el => ({ ...el, floor: activeFloor }))];
   });
   const [timeOfDay, setTimeOfDay] = useState(12);
   const dayTimeRef = useRef(12);       // the daytime hour to go back to after Night

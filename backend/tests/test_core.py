@@ -309,7 +309,7 @@ class Basement(unittest.TestCase):
             self.check(r, f)
 
     def test_short_plot_gets_a_car_lift(self):
-        r = self.make(14, 18, "S", 1)
+        r = self.make(14, 15, "S", 1)          # too short even for a 1:4 ramp
         self.assertEqual(r["basement"]["access"], "lift")
         self.check(r, "S")
 

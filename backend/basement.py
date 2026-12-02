@@ -34,6 +34,9 @@ DROP = FLOOR - PLINTH        # road to basement floor
 STRIP = 3.5                  # ramp 3.0 m clear between 0.25 m retaining walls
 RAMP_W = 3.0
 LANDING = 1.0                # level stretch inside the gate before the ramp starts
+RAMP_SLOPES = (5, 4)         # 1:5 (11°), else 1:4: short and steep, as private basement ramps are
+HEADROOM = 2.2               # clear height a car needs under the house
+SOFFIT = PLINTH - 0.2        # underside of the ground floor slab above the road
 LIFT_L = 6.0                 # a car lift platform with its clearances
 BAY_W, BAY_D = 2.7, 5.0
 UNDER = 3.0                  # the aisle carries on this far under the house, so it is 6 m wide
@@ -101,9 +104,10 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
                          f"({UNDER + BAY_D + 0.5:.1f} m is needed), so the basement has no parking.")
         else:
             fits = lambda yb: min(cars, int(max(0, min(yb, hy1) - pb_max) / U // BAY_W))
-            for s in (8, 7, 6):                   # the gentlest ramp that parks every car
+            # a short, steep private ramp (1:5, else 1:4, eased top and bottom) that parks every car
+            for s in RAMP_SLOPES:
                 yb = y_road - (LANDING + DROP * s) * U
-                if fits(yb) >= cars or (s == 6 and fits(yb) >= 1):
+                if fits(yb) >= cars or (s == RAMP_SLOPES[-1] and fits(yb) >= 1):
                     access, slope, y_b = "ramp", s, yb
                     break
             lift_yb = y_road - (LANDING + LIFT_L) * U
@@ -112,7 +116,7 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
                     notes.append(f"A 1:{slope} ramp would leave room for only {fits(y_b)} car{'s' if fits(y_b) != 1 else ''}, "
                                  f"so cars go down on a car lift instead.")
                 else:
-                    notes.append(f"A ramp needs {DROP * 6 + LANDING:.0f}–{DROP * 8 + LANDING:.0f} m of plot from the gate, more than "
+                    notes.append(f"A ramp needs {DROP * RAMP_SLOPES[-1] + LANDING:.0f}–{DROP * RAMP_SLOPES[0] + LANDING:.0f} m of plot from the gate, more than "
                                  f"this plot has, so cars go down on a car lift instead.")
                 access, slope, y_b = "lift", None, lift_yb
             if not access:
@@ -130,7 +134,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
     # parking side of the house with the stair in it, and rooms in the rest
     out_b, out_g = [], []                                         # basement, ground-floor additions
     LW = LOBBY_W * U
-    park_top = max(hy0, min(y_b, hy1)) if access else hy0         # the parking reaches the house at least
+    # the parking is as deep as its bays (the level drive beside the house runs from the garage door back
+    # to it), so a short ramp still leaves the front of the basement for the lobby, stair and rooms
+    park_top = max(hy0, min(y_b, hy1, pb + max(1, bays) * BAY_W * U)) if access else hy0
     pit = y_road - LANDING * U
     regs = []                                                     # [tag, kind, name, x0, y0, x1, y1]
     if access:
@@ -217,7 +223,7 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
                 if overlap(sw, r, 2):
                     pen += 8
             elif t == "stairs" and overlap(list(_stair_box(e)), [r[0] - 0.3 * U, r[1] - 0.3 * U, r[2] + 0.3 * U, r[3] + 0.3 * U], 2):
-                pen += 12
+                pen += 40                                  # through the main stair: never, if anywhere else will do
             elif t and t.startswith("furniture_") and t != "furniture_rug":
                 import plan_actions
                 if overlap(list(plan_actions.fbox(e)), r, 2):
@@ -227,7 +233,7 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
         if host is None or host.get("kind") in OPEN_AIR:
             pen += 30                                      # it would come up outdoors, or outside the house
         elif not (_rbox(host)[0] - 2 <= r[0] and _rbox(host)[2] + 2 >= r[2] and _rbox(host)[1] - 2 <= r[1] and _rbox(host)[3] + 2 >= r[3]):
-            pen += 4                                       # it should come up inside one room
+            pen += 15                                      # it should come up inside one room
         return pen
 
     cands = []
@@ -248,9 +254,11 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
                 score = (3 if kind in GOOD_ABOVE else -4 if kind in BAD_ABOVE else 0) + rng.random() * 0.8
                 score += 1.5 if tag == "lobby" else 0                              # rooms stay whole
                 score -= 0.3 * min(abs(yy - y0), abs(y1 - yy - sd * U)) / U
+                # the foot of the flight is at the hall's door (x1 end, or the y0 end of a deep hall), so
+                # coming down you step off straight through it instead of into the far wall
                 if along:
-                    fx_ = cx - multi_floor.STAIR_L / 2
-                    tf = {"left": fx_, "top": cy, "angle": 0} if right else {"left": m(fx_), "top": cy, "angle": 180}
+                    fx_ = cx + multi_floor.STAIR_L / 2
+                    tf = {"left": fx_, "top": cy, "angle": 180} if right else {"left": m(fx_), "top": cy, "angle": 0}
                 else:
                     tf = {"left": m(cx), "top": cy - multi_floor.STAIR_L / 2, "angle": 90}
                 clash = stair_clash({"type": "stairs", "width": multi_floor.STAIR_L, "height": multi_floor.STAIR_W, **tf})
@@ -302,7 +310,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
             out_b.append(door_v(x1, (a + b) / 2 - 0.45 * U, 0.9 * U, swing=-1))
     for x0, y0, x1, y1 in halls:
         regs.append(["hall", "staircase", "Stairs", x0, y0, x1, y1])
-        out_b.append(door_v(x1, (y0 + y1) / 2 - 0.5 * U, 1.0 * U, swing=-1))
+        # in line with the foot of the stair: the end wall of a long hall, or beside the foot of a deep one
+        dy = (y0 + y1) / 2 - 0.5 * U if s_along else y0 + 0.1 * U
+        out_b.append(door_v(x1, dy, 1.0 * U, swing=-1))
     if not access and not lobby and len(spans) > 1:                # rooms chained, no hall: doors between
         for p, q in zip(sorted(spans, key=lambda s_: s_[3]), sorted(spans, key=lambda s_: s_[3])[1:]):
             if abs(p[4] - q[3]) < 1:
@@ -371,8 +381,11 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
         gx0 = hx1 + (STRIP - 2.7) / 2 * U
         out_b.append(door_h(gx0, y_b, 2.7 * U, garage=True, swing=-1))     # the track runs back over the drive
         if access == "ramp":
+            # the lower end, where it is deep enough for a car under a slab, is covered: the ground floor
+            # carries on over it to the garage door, with lights in the soffit
+            cover = max(0.0, (DROP - (HEADROOM - SOFFIT)) * slope)
             out_g.append(R("ramp", f"Ramp down (1:{slope})", hx1, y_b, sx1, y_road, slope=[0, -1], drop_m=FLOOR,
-                           landing_m=LANDING))
+                           landing_m=LANDING, cover_m=round(cover, 2), gate=True))
         else:
             out_g.append(R("carlift", "Car lift to the basement", hx1, y_b, sx1, pit))
 
@@ -396,9 +409,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None):
     # ---- the numbers and the checks
     area = sum(e["width"] * e["height"] for e in out_b if e["type"] == "room") / U / U
     if access == "ramp":
-        checks.append({"name": "Ramp", "status": "pass" if slope >= 8 else "warn",
-                       "detail": f"1:{slope}, {DROP * slope:.1f} m long after a {LANDING:.0f} m level landing inside the gate"
-                                 + ("." if slope >= 8 else "; steeper than the 1:8 most bye-laws ask for car ramps. Fine for a private house in many cities, with a gentler first and last metre.")})
+        checks.append({"name": "Ramp", "status": "pass" if slope >= 5 else "warn",
+                       "detail": f"1:{slope}, {DROP * slope:.1f} m long after a {LANDING:.0f} m level landing at the gate; the last part runs under a covered slab to the garage door"
+                                 + ("." if slope >= 5 else "; steep, so ease the first and last metre and use a ribbed finish.")})
     elif access == "lift":
         checks.append({"name": "Car lift", "status": "pass", "detail": f"A {RAMP_W:.0f} × {LIFT_L - 0.5:.1f} m hydraulic car lift by the gate; the pit is part of the basement."})
     if access:

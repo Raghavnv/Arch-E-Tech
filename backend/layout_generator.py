@@ -371,7 +371,7 @@ def _build_zone(units, rng, s, n):
     if count == 1:
         pats = ["direct"]               # a hallway to a single room is wasted floor
     elif count == 2:
-        pats = ["direct", "hall", "hall", "lobby", "lobby"]
+        pats = ["direct"]               # a corridor for two doors reads as a random passage: open them off the living area
     elif count == 3:
         pats = ["direct", "hall", "double", "double", "lobby", "lobby"]
     else:

@@ -929,6 +929,13 @@ async def generate_floor_plan(payload: AIPrompt):
     import random
     import plan_actions
     res = await _generate_floor_plan(payload)
+    # a hallway that only leads to one or two rooms is folded into a room beside it
+    if isinstance(res, dict) and res.get("elements"):
+        import corridor_check
+        try:
+            res["elements"], _ = corridor_check.tidy(res["elements"])
+        except Exception as e:                       # the plan as generated is still usable
+            print(f"Corridor tidy failed: {e}")
     wants = multi_floor.wants_outdoor(payload.prompt, payload.outdoor)
     if isinstance(res, dict) and res.get("elements") and any(wants.values()):
         try:
