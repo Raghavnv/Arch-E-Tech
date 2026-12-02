@@ -2360,30 +2360,126 @@ function plinthOf(elements) {
   return Math.max(0, ...(elements || []).filter(e => e && e.type === 'room' && e.kind === 'ramp' && e.plinth_m).map(e => e.plinth_m));
 }
 
-/** The raised plinth: solid under the ground floor (open over the ramp and the basement stair), and steps
- *  from the ground up to every outside door. */
+/** The raised plinth: solid under the ground floor (open over the ramp and the basement stair). Every
+ *  outside door gets a landing and a flight of steps down to the ground, with handrails; a flight that
+ *  would run into the ramp turns to run along the wall instead. A patio or sit-out raised with the house
+ *  gets a railing round its open edges and its own steps down to the garden. */
+const OUTDOOR_AT_GROUND = new Set(['patio', 'terrace', 'deck', 'balcony']);
+const boxHit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.z < b.z + b.d && a.z + a.d > b.z;
+
 function RaisedPlinth({ elements, holes, raise }) {
+  // the basement's roof where no house stands on it: a raised paved terrace at floor level
+  const podium = useMemo(() => {
+    const base = (elements || []).filter(e => e && e.type === 'room' && (e.floor || 1) < 1).map(roomRect);
+    const over = (elements || []).filter(e => e && e.type === 'room' && (e.floor || 1) === 1 && e.kind !== 'ramp' && e.kind !== 'carlift').map(roomRect);
+    return cutAll(base, [...over, ...holes]).filter(p => p.w > 0.3 && p.d > 0.3);
+  }, [elements, holes]);
   const concrete = useSharedPBR('brushed_concrete', 2, 0.4);
   const ground = useMemo(() => (elements || []).filter(e => e && (e.floor || 1) === 1), [elements]);
   const rooms = useMemo(() => ground.filter(e => e.type === 'room' && e.kind !== 'ramp' && e.kind !== 'carlift'), [ground]);
   const mass = useMemo(() => cutAll(rooms.map(roomRect), holes), [rooms, holes]);
-  const steps = useMemo(() => {
-    const inside = (x, z) => rooms.some(r => { const q = roomRect(r); return x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d; });
-    const out = [];
+  const n = Math.max(3, Math.round(raise / 0.17)), rise = raise / n, tread = 0.3, run = n * tread;
+  const plan = useMemo(() => {
+    const keepOut = [...holes, ...ground.filter(e => e.kind === 'ramp' || e.kind === 'carlift').map(roomRect)];
+    const inside = (x, z, set = rooms) => set.some(r => { const q = roomRect(r); return x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d; });
+    // a flight from (x, z) going out along (ox, oz), `w` wide: its footprint on the ground
+    const foot = (x, z, ox, oz, w, len) => {
+      const ax = x + ox * len, az = z + oz * len, nx = -oz, nz = ox;
+      const xs = [x + nx * w / 2, x - nx * w / 2, ax + nx * w / 2, ax - nx * w / 2], zs = [z + nz * w / 2, z - nz * w / 2, az + nz * w / 2, az - nz * w / 2];
+      return { x: Math.min(...xs), z: Math.min(...zs), w: Math.max(...xs) - Math.min(...xs), d: Math.max(...zs) - Math.min(...zs) };
+    };
+    const clear = (b) => !keepOut.some(h => boxHit(b, h)) && !rooms.some(r => boxHit(b, roomRect(r)));
+    const flights = [];
+    const addFlight = (mx, mz, ox, oz, w, landing) => {
+      // straight out first; else turned along the wall, to whichever side is free
+      const sx = mx + ox * landing, sz = mz + oz * landing;
+      if (clear(foot(sx, sz, ox, oz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 }); return; }
+      for (const sgn of [1, -1]) {
+        const tx = -oz * sgn, tz = ox * sgn;            // along the wall
+        const cx = mx + ox * (landing - w / 2) + tx * (w / 2), cz = mz + oz * (landing - w / 2) + tz * (w / 2);
+        if (clear(foot(cx, cz, tx, tz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: sgn }); return; }
+      }
+      flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 });   // nothing better: straight out
+    };
+    const indoor = rooms.filter(r => !OUTDOOR_AT_GROUND.has(r.kind));
     for (const d of ground.filter(e => e.type === 'door' && !e.garage)) {
       const a = ((d.angle || 0) * Math.PI) / 180, L = (d.width || 0) * SCALE;
       const x0 = (d.left || 0) * SCALE, z0 = (d.top || 0) * SCALE;
       const mx = x0 + (L / 2) * Math.cos(a), mz = z0 + (L / 2) * Math.sin(a);
       const nx = -Math.sin(a), nz = Math.cos(a);
       const pIn = inside(mx + nx * 0.6, mz + nz * 0.6), qIn = inside(mx - nx * 0.6, mz - nz * 0.6);
-      if (pIn === qIn) continue;                         // an inside door, or one onto nothing
-      const ox = pIn ? -nx : nx, oz = pIn ? -nz : nz;    // outwards
-      out.push({ mx, mz, ox, oz, w: L + 0.5, yaw: Math.atan2(ox, oz) });
+      if (pIn === qIn) continue;                         // an inside door, or one onto a raised patio
+      const ox = pIn ? -nx : nx, oz = pIn ? -nz : nz;
+      const ex = mx + ox * 0.8, ez = mz + oz * 0.8;
+      if (podium.some(q => ex > q.x && ex < q.x + q.w && ez > q.z && ez < q.z + q.d)) continue;   // out onto the terrace, level
+      addFlight(mx + ox * 0.12, mz + oz * 0.12, ox, oz, Math.max(1.2, L + 0.4), 1.2);
     }
-    return out;
-  }, [ground, rooms]);
-  const n = Math.max(3, Math.round(raise / 0.17)), rise = raise / n, tread = 0.3;
+    // raised outdoor spaces: railings on their open edges, a gap and a flight down in the longest one
+    const rails = [];
+    const decks = [...rooms.filter(r => OUTDOOR_AT_GROUND.has(r.kind)).map(r => ({ q: roomRect(r), r })), ...podium.map(q => ({ q, r: null }))];
+    const onDeck = (x, z, self) => rooms.some(o => o !== self.r && inside(x, z, [o])) || podium.some(q => q !== self.q && x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d);
+    const bigPodium = podium.reduce((m, q) => (!m || q.w * q.d > m.w * m.d ? q : m), null);
+    for (const dk of decks) {
+      const q = dk.q;
+      const sides = [
+        { a: [q.x, q.z], b: [q.x + q.w, q.z], o: [0, -1] }, { a: [q.x, q.z + q.d], b: [q.x + q.w, q.z + q.d], o: [0, 1] },
+        { a: [q.x, q.z], b: [q.x, q.z + q.d], o: [-1, 0] }, { a: [q.x + q.w, q.z], b: [q.x + q.w, q.z + q.d], o: [1, 0] },
+      ].filter(sd => {
+        const mx = (sd.a[0] + sd.b[0]) / 2 + sd.o[0] * 0.3, mz = (sd.a[1] + sd.b[1]) / 2 + sd.o[1] * 0.3;
+        return !onDeck(mx, mz, dk);
+      });
+      const longest = sides.reduce((m, sd) => (Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]) > (m ? Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) : 0) ? sd : m), null);
+      for (const sd of sides) {
+        const len = Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]);
+        if (sd === longest && len > 2.0 && (dk.r || dk.q === bigPodium)) {   // one flight off the terrace, from its biggest piece
+          const gap = 1.4, mid = len / 2, ux = (sd.b[0] - sd.a[0]) / len, uz = (sd.b[1] - sd.a[1]) / len;
+          rails.push({ a: sd.a, b: [sd.a[0] + ux * (mid - gap / 2), sd.a[1] + uz * (mid - gap / 2)] });
+          rails.push({ a: [sd.a[0] + ux * (mid + gap / 2), sd.a[1] + uz * (mid + gap / 2)], b: sd.b });
+          addFlight(sd.a[0] + ux * mid, sd.a[1] + uz * mid, sd.o[0], sd.o[1], gap, 0);
+        } else {
+          rails.push({ a: sd.a, b: sd.b });
+        }
+      }
+    }
+    return { flights, rails };
+  }, [ground, rooms, holes, run, podium]);
   const mat = concrete ? <meshStandardMaterial {...concrete} color="#d8d3cb" roughness={1} /> : <meshStandardMaterial color="#c9c3b8" roughness={0.9} />;
+  const metal = <meshStandardMaterial color="#2a2724" metalness={0.6} roughness={0.35} />;
+  const Flight = ({ f }) => {
+    const yaw = Math.atan2(f.ox, f.oz);
+    const steps = (
+      <>
+        {Array.from({ length: n }).map((_, k) => (
+          <mesh key={k} position={[0, (n - k) * rise / 2, (k + 0.5) * tread]} castShadow receiveShadow>
+            <boxGeometry args={[f.w, (n - k) * rise, tread]} />
+            {mat}
+          </mesh>
+        ))}
+        {raise >= 0.6 && [-1, 1].map(sd => (
+          <group key={sd} position={[sd * (f.w / 2 - 0.05), 0, 0]}>
+            <mesh position={[0, raise / 2 + 0.45, run / 2]} rotation={[Math.atan2(raise, run), 0, 0]} castShadow>
+              <boxGeometry args={[0.05, 0.05, Math.hypot(run, raise)]} />{metal}
+            </mesh>
+            {[0, run].map(zz => (
+              <mesh key={zz} position={[0, (zz === 0 ? raise : 0) + 0.45, zz]} castShadow><boxGeometry args={[0.05, 0.9, 0.05]} />{metal}</mesh>
+            ))}
+          </group>
+        ))}
+      </>
+    );
+    return (
+      <group position={[f.x, 0, f.z]} rotation={[0, yaw, 0]}>
+        {f.landing > 0 && (
+          <mesh position={[0, raise / 2, f.landing / 2]} castShadow receiveShadow>
+            <boxGeometry args={[f.w + (f.turn ? f.w : 0), raise, f.landing]} />{mat}
+          </mesh>
+        )}
+        {f.turn === 0
+          ? <group position={[0, 0, f.landing]}>{steps}</group>
+          : <group position={[f.turn * (f.w / 2), 0, f.landing - f.w / 2]} rotation={[0, f.turn * Math.PI / 2, 0]}>{steps}</group>}
+      </group>
+    );
+  };
   return (
     <group>
       {mass.map((p, i) => (
@@ -2392,17 +2488,28 @@ function RaisedPlinth({ elements, holes, raise }) {
           {mat}
         </mesh>
       ))}
-      {steps.map((s, i) => (
-        <group key={`s${i}`} position={[s.mx, 0, s.mz]} rotation={[0, s.yaw, 0]}>
-          {Array.from({ length: n }).map((_, k) => (
-            // step k counted down from the door: the top one at the threshold, each one a tread further out
-            <mesh key={k} position={[0, (n - k) * rise / 2, 0.12 + (k + 0.5) * tread]} castShadow receiveShadow>
-              <boxGeometry args={[s.w, (n - k) * rise, tread]} />
-              {mat}
-            </mesh>
-          ))}
-        </group>
+      {podium.map((p, i) => (
+        <mesh key={`p${i}`} position={[p.x + p.w / 2, raise + 0.012, p.z + p.d / 2]} receiveShadow>
+          <boxGeometry args={[p.w, 0.03, p.d]} />
+          <meshStandardMaterial color="#b8ab9a" roughness={0.85} />
+        </mesh>
       ))}
+      {plan.flights.map((f, i) => <Flight key={`f${i}`} f={f} />)}
+      {plan.rails.map((r, i) => {
+        const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]);
+        if (len < 0.2) return null;
+        const yaw = -Math.atan2(r.b[1] - r.a[1], r.b[0] - r.a[0]);
+        const posts = Math.max(2, Math.round(len) + 1);
+        return (
+          <group key={`r${i}`} position={[r.a[0], raise, r.a[1]]} rotation={[0, yaw, 0]}>
+            <mesh position={[len / 2, 0.95, 0]} castShadow><boxGeometry args={[len, 0.05, 0.06]} />{metal}</mesh>
+            <mesh position={[len / 2, 0.5, 0]}><boxGeometry args={[len, 0.9, 0.015]} /><meshPhysicalMaterial color="#cfe3ea" transparent opacity={0.22} roughness={0.05} /></mesh>
+            {Array.from({ length: posts }).map((_, k) => (
+              <mesh key={k} position={[(k / (posts - 1)) * len, 0.475, 0]} castShadow><boxGeometry args={[0.05, 0.95, 0.05]} />{metal}</mesh>
+            ))}
+          </group>
+        );
+      })}
     </group>
   );
 }
