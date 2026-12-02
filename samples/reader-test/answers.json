@@ -1,0 +1,228 @@
+[
+ {
+  "file": "01-small-studio-450sqft.pdf",
+  "style": "paper",
+  "rooms": 5,
+  "area_m2": 51.5,
+  "doors": 4,
+  "windows": 6,
+  "room_list": [
+   "Bedroom",
+   "Ensuite Bath",
+   "Kitchen",
+   "Living Room",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "02-small-2bhk-850sqft.pdf",
+  "style": "listing (colour)",
+  "rooms": 8,
+  "area_m2": 85.8,
+  "doors": 6,
+  "windows": 8,
+  "room_list": [
+   "Bathroom 2",
+   "Bedroom 2",
+   "Dining Room",
+   "Ensuite Bath",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "03-medium-3bhk-1400sqft.pdf",
+  "style": "CAD with dimensions",
+  "rooms": 11,
+  "area_m2": 138.2,
+  "doors": 9,
+  "windows": 12,
+  "room_list": [
+   "Bathroom 2",
+   "Bedroom 2",
+   "Bedroom 3",
+   "Dining Room",
+   "Ensuite Bath",
+   "Hallway",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Study",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "04-medium-3bhk-1700sqft-sketch.pdf",
+  "style": "hand sketch",
+  "rooms": 11,
+  "area_m2": 168.0,
+  "doors": 8,
+  "windows": 12,
+  "room_list": [
+   "Bathroom 2",
+   "Bedroom 2",
+   "Bedroom 3",
+   "Dining Room",
+   "Ensuite Bath",
+   "Hallway",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Utility",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "05-large-4bhk-2600sqft.pdf",
+  "style": "blueprint",
+  "rooms": 14,
+  "area_m2": 244.5,
+  "doors": 12,
+  "windows": 15,
+  "room_list": [
+   "Bathroom 2",
+   "Bathroom 3",
+   "Bedroom 2",
+   "Bedroom 3",
+   "Bedroom 4",
+   "Dining Room",
+   "Ensuite Bath",
+   "Hallway",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Powder Room",
+   "Study",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "06-large-5bhk-3400sqft.pdf",
+  "style": "grey print",
+  "rooms": 16,
+  "area_m2": 299.8,
+  "doors": 13,
+  "windows": 14,
+  "room_list": [
+   "Bathroom 2",
+   "Bathroom 3",
+   "Bedroom 2",
+   "Bedroom 3",
+   "Bedroom 4",
+   "Bedroom 5",
+   "Dining Room",
+   "Ensuite Bath",
+   "Hallway",
+   "Hallway",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Study",
+   "Utility",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "07-very-large-6bhk-4200sqft.pdf",
+  "style": "colour-filled paper",
+  "rooms": 19,
+  "area_m2": 400.5,
+  "doors": 16,
+  "windows": 17,
+  "room_list": [
+   "Bathroom 2",
+   "Bathroom 3",
+   "Bathroom 4",
+   "Bedroom 2",
+   "Bedroom 3",
+   "Bedroom 4",
+   "Bedroom 5",
+   "Bedroom 6",
+   "Dining Room",
+   "Ensuite Bath",
+   "Hallway",
+   "Hallway",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Powder Room",
+   "Study",
+   "Utility",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "08-medium-2bhk-phone-photo.pdf",
+  "style": "phone photo of paper",
+  "rooms": 8,
+  "area_m2": 93.5,
+  "doors": 7,
+  "windows": 9,
+  "room_list": [
+   "Bathroom 2",
+   "Bedroom 2",
+   "Dining Room",
+   "Ensuite Bath",
+   "Kitchen",
+   "Living Room",
+   "Master Bedroom",
+   "Walk-in Closet"
+  ]
+ },
+ {
+  "file": "09-two-floor-4bhk-2400sqft.pdf",
+  "style": "paper, one page per floor",
+  "floors": [
+   {
+    "floor": 1,
+    "rooms": 6,
+    "room_list": [
+     "Bathroom 1",
+     "Bedroom 2",
+     "Bedroom 3",
+     "Dining Room",
+     "Kitchen",
+     "Living Room"
+    ]
+   },
+   {
+    "floor": 2,
+    "rooms": 6,
+    "room_list": [
+     "Bathroom 2",
+     "Bedroom 4",
+     "Ensuite Bath",
+     "Family Lounge",
+     "Master Bedroom",
+     "Walk-in Closet"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "10-real-2bhk-bungalow.pdf",
+  "style": "real drawing (Wikimedia Commons)",
+  "source": "https://commons.wikimedia.org/wiki/File:2_bhk_Bungalow_floor_plan.jpg",
+  "licence": "CC BY-SA 4.0",
+  "author": "Jithurad4539",
+  "note": "no answer key: compare by eye"
+ },
+ {
+  "file": "11-real-30x35-house.pdf",
+  "style": "real drawing (Wikimedia Commons)",
+  "source": "https://commons.wikimedia.org/wiki/File:30BY35_home_plan_by_ER._AYUSH_TOMAR_9997233546.jpg",
+  "licence": "CC0",
+  "author": "Erayushtomar",
+  "note": "no answer key: compare by eye"
+ },
+ {
+  "file": "12-real-large-apartment.pdf",
+  "style": "real drawing (Wikimedia Commons)",
+  "source": "https://commons.wikimedia.org/wiki/File:A_Divided_Apartment_(%D7%93%D7%99%D7%A8%D7%94_%D7%9E%D7%97%D7%95%D7%9C%D7%A7%D7%AA).png",
+  "licence": "CC BY-SA 4.0",
+  "author": "Hentengeer",
+  "note": "no answer key: compare by eye"
+ }
+]
