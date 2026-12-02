@@ -866,6 +866,13 @@ def generate(program, rng: random.Random | None = None, open_kitchen: bool | Non
             continue
         if site and lay.entrance_side_used != site.road:
             continue                    # the front door must face the road
+        # every room reachable from the front door (a hallway that only grazes the dining room isn't)
+        # (only a floor with a front door: an upper floor is entered up its stairs, added later)
+        import plan_audit
+        if lay.entrance_side_used:
+            bare = [e for e in lay.elements() if e.get("type") in ("room", "wall", "door")]   # quick: no furniture
+            if any("no way into" in p for p in plan_audit.audit(bare)):
+                continue
         good.append((_score(boxes, target, filled, perim, bbox_area, massing) + site_cost, lay))
     if not good:
         return None

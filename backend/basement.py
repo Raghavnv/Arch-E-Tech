@@ -55,6 +55,20 @@ RATE_M2 = 33000              # ₹ a m² for a basement: dig, retaining walls, t
 LIFT_COST = 1500000
 
 
+def _park_w(n):
+    """Metres of width for n cars parked side by side, straight in off a front ramp."""
+    return max(STRIP, n * BAY_W + 0.8)
+
+
+def _front_of(elements):
+    """The side of the ground floor its front door is on ('N', 'E', 'S', 'W'), or None."""
+    try:
+        import plan_actions as pa
+        return pa.front_side(pa.Plan([e for e in elements if (e.get("floor") or 1) == 1]))
+    except Exception:
+        return None
+
+
 def strip_needed(cars):
     """Metres of plot width the ramp or car lift takes beside the house."""
     return STRIP if cars else 0.0
@@ -67,7 +81,8 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     elements = [e for e in elements if (e.get("floor") or 1) != -1 and not e.get("basement")]   # redrawing
     cars = max(0, min(4, int(cars or 0)))
     uses = [u for u in (uses or []) if u in USES] or []
-    facing = (site or {}).get("facing") or "S"
+    # the road side: the plot's, else the side the front door is on (so the ramp is at the front)
+    facing = (site or {}).get("facing") or _front_of(elements) or "S"
     k = TURN.get(facing, 0)
     back = (4 - k) % 4
     ground = [e for e in elements if (e.get("floor") or 1) == 1 and e.get("type") == "room"]
@@ -86,7 +101,11 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     notes, checks = [], []
 
     # which side the ramp goes: away from the front door, else either (so basements differ)
-    door = next((d for d in rotate(copy.deepcopy([e for e in elements if e.get("type") == "door" and (e.get("floor") or 1) == 1 and e.get("main")]), back)), None)
+    # the front door: a door in the ground floor's front wall (the road side, y = hy1 here)
+    door = next((d for d in rotate(copy.deepcopy([e for e in elements if e.get("type") == "door" and (e.get("floor") or 1) == 1]), back)
+                 if abs((d.get("angle") or 0) % 180) < 1 and abs(d["top"] - hy1) < 4), None)
+    if door:
+        door = dict(door, left=door["left"] + door["width"] / 2)
     mid = (hx0 + hx1) / 2
     right = (door["left"] < mid) if door and abs(door["left"] - mid) > hw * U * 0.15 else rng.random() < 0.5
     m = (lambda x: x) if right else (lambda x: hx0 + hx1 - x)
@@ -97,10 +116,13 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     spare = plot[0] - hw if plot else None             # the plot's width the house leaves free
     # first choice: a short ramp straight down the front yard from the gate, ending a little way in under
     # the front of the house at the garage door; the cars park under the house behind it
-    front_ok = hw >= UNDER + BAY_D + 0.5 and pz0 - hx0 >= 2.2 * U + LOBBY_W * U
+    # cars drive straight in off the ramp and park side by side, nose first, so the house only has to be
+    # as wide as the cars plus a lobby for the stair
+    n_wide = max([n for n in range(1, max(1, cars) + 1) if hw >= _park_w(n) + LOBBY_W] or [0])
+    front_ok = n_wide >= 1 and hd >= BAY_D + 1.0 + TUCK + 0.5
     if ramp != "long" and cars and not front_ok:
-        notes.append(f"A front ramp needs a house about {UNDER + BAY_D + 2.2 + LOBBY_W:.0f} m wide (parking, a lobby and rooms "
-                     f"side by side underneath); this one is {hw:.1f} m, so the ramp runs down beside the house.")
+        notes.append(f"A front ramp needs a house about {_park_w(1) + LOBBY_W:.1f} m wide and {BAY_D + 1.0 + TUCK + 0.5:.1f} m deep "
+                     f"(this one is {hw:.1f} × {hd:.1f} m), so the ramp runs down beside the house.")
     if ramp != "long" and cars and front_ok:
         # the house sits far enough back from the road for the ramp, where the plot has the depth for it
         need = LANDING + DROP * RAMP_SLOPES[-1] - TUCK
@@ -115,7 +137,7 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
         reach = front + TUCK - LANDING                     # metres the slope can use
         s_front = next((s_ for s_ in RAMP_SLOPES if DROP * s_ <= reach), None)
         y_g = hy1 - TUCK * U
-        n_front = min(cars, int(max(0, y_g - pb_max) / U // BAY_W))
+        n_front = min(cars, n_wide)
         if s_front and n_front >= 1:
             access, slope, y_b = "front", s_front, y_g
         elif s_front is None:
@@ -151,6 +173,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     if access:
         bays = min(cars, int((min(y_b, hy1) - pb_max) / U // BAY_W))
     pb = max(pb_max, min(hy0, min(y_b, hy1) - bays * BAY_W * U)) if access else hy0
+    if access == "front":
+        bays = n_front
+        pb = y_b - (BAY_D + 1.0) * U                              # a car's length and a walkway behind it
     if access and pb < hy0 - 1:
         notes.append(f"The parking runs {(hy0 - pb) / U:.1f} m on under the back garden, so the ramp has room.")
     if access and bays < cars:
@@ -169,7 +194,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     pit = y_road - LANDING * U
     regs = []                                                     # [tag, kind, name, x0, y0, x1, y1]
     if access:
-        px0 = hx0 if pz0 - hx0 < (1.8 if access == "front" else 2.2) * U else pz0   # too thin for rooms: all parking
+        px0 = hx0 if pz0 - hx0 < 2.2 * U else pz0                 # too thin for rooms: all parking
+        if access == "front":
+            px0 = hx1 - _park_w(bays) * U                          # as wide as the cars side by side
         regs.append(["parking", "parking", "Parking", px0, pb, hx1, park_top])
         if access != "front":
             regs.append(["drive", "parking", "Driveway", hx1, pb, sx1, y_b])
@@ -271,6 +298,11 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
             pen += 30                                      # it would come up outdoors, or outside the house
         elif not (_rbox(host)[0] - 2 <= r[0] and _rbox(host)[2] + 2 >= r[2] and _rbox(host)[1] - 2 <= r[1] and _rbox(host)[3] + 2 >= r[3]):
             pen += 15                                      # it should come up inside one room
+        else:
+            # against a wall, best in a corner, so the opening upstairs stays out of the way
+            hb = _rbox(host)
+            gaps = sorted(max(0.0, g) / U for g in (r[0] - hb[0], hb[2] - r[2], r[1] - hb[1], hb[3] - r[3]))
+            pen += 2.0 * min(gaps[0], 3) + 1.8 * min(gaps[1], 3)
         return pen
 
     cands = []
@@ -407,7 +439,20 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
         out_b.append(W(a, y, b, y, t))
 
     # ---- cars, the garage door and the ramp or lift
-    if access:
+    if access == "front":
+        Wp = _park_w(bays) * U
+        for i in range(bays):
+            cw, cd = round(BAY_W * U * 0.7), round(BAY_D * U * 0.88)
+            cx = px0 + 0.4 * U + (i + 0.5) * BAY_W * U
+            # nose first: the car runs from the garage door back into the basement
+            out_b.append({"id": _id("furniture_car"), "type": "furniture_car", "left": m(cx), "top": y_b - cd - 0.3 * U,
+                          "width": cd, "height": cw, "angle": 90})
+        gw = min(Wp - 0.8 * U, max(2.7 * U, bays * BAY_W * U))
+        out_b.append(door_h(px0 + (Wp - gw) / 2, y_b, gw, garage=True, swing=-1))
+        rx0 = px0 + (Wp - STRIP * U) / 2
+        out_g.append(R("ramp", f"Ramp down (1:{slope})", rx0, y_b, rx0 + STRIP * U, y_road, slope=[0, -1], drop_m=FLOOR,
+                       landing_m=LANDING, cover_m=TUCK, under_house=True, gate=True))
+    elif access:
         for i in range(bays):
             by0 = pb + i * BAY_W * U
             cw, cd = round(BAY_W * U * 0.7), round(BAY_D * U * 0.88)
@@ -415,12 +460,6 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
             # width down from `top`
             out_b.append({"id": _id("furniture_car"), "type": "furniture_car", "left": m(pz0 + BAY_D * U / 2),
                           "top": by0 + (BAY_W * U - cw) / 2, "width": cw, "height": cd, "angle": 90})
-        if access == "front":
-            rx0 = hx1 - STRIP * U
-            out_b.append(door_h(rx0 + (STRIP - 2.7) / 2 * U, y_b, 2.7 * U, garage=True, swing=-1))
-            # the ramp: from the gate down the front yard, its last TUCK metres under the house's front edge
-            out_g.append(R("ramp", f"Ramp down (1:{slope})", rx0, y_b, hx1, y_road, slope=[0, -1], drop_m=FLOOR,
-                           landing_m=LANDING, cover_m=TUCK, under_house=True, gate=True))
         gx0 = hx1 + (STRIP - 2.7) / 2 * U
         if access != "front":
             out_b.append(door_h(gx0, y_b, 2.7 * U, garage=True, swing=-1))     # the track runs back over the drive

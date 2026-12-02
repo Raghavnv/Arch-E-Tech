@@ -28,7 +28,7 @@ export default function BasementOptions({ value: b, onChange, toggle = true }) {
             <>
               <p className="mt-3 text-xs text-zinc-400">Ramp</p>
               <div className="mt-1.5 flex gap-1.5">
-                {[['short', 'Short, at the front'], ['long', 'Long, beside the house']].map(([id, label]) => (
+                {[['short', 'At the front'], ['long', 'Beside the house']].map(([id, label]) => (
                   <button key={id} type="button" onClick={() => set({ ramp: id })}
                     className={`rounded-lg border px-3 py-1.5 text-xs ${(b.ramp || 'short') === id ? 'border-indigo-500 bg-indigo-500/15 text-white' : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'}`}>{label}</button>
                 ))}
@@ -46,7 +46,7 @@ export default function BasementOptions({ value: b, onChange, toggle = true }) {
             })}
           </div>
           <p className="mt-3 text-[11px] text-zinc-500">
-            {b.cars ? ((b.ramp || 'short') === 'short' ? 'A short ramp from the gate down to a garage door just under the front of the house.' : 'A gentler ramp down a strip beside the house.') + ' A car lift if the plot is too short.' : 'A stair down from the house; a pump and electrical room is always added.'}
+            {b.cars ? ((b.ramp || 'short') === 'short' ? 'Straight down from the gate on the front-door side to a garage door just under the front of the house (about 11 m: it drops 2.75 m).' : 'A gentler ramp (about 15 m) down a strip beside the house.') + ' A car lift if the plot is too short.' : 'A stair down from the house; a pump and electrical room is always added.'}
           </p>
         </div>
       )}
