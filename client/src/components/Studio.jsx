@@ -879,8 +879,8 @@ export default function Studio() {
         )}
         {toolPanel === 'trades' && <TradeLists elements={canvasElements} projectName={projectName} apiUrl={API_URL} onClose={() => setToolPanel(null)} />}
         {toolPanel === 'basement' && <BasementPanel key={projectSite?.basement ? `${projectSite.basement.cars}-${projectSite.basement.rooms?.join()}` : 'none'} report={projectSite?.basement} notes={projectSite?.basement_notes || []} has={hasBasement}
-          onApply={async ({ cars, uses }) => {
-            const res = await fetch(`${API_URL}/api/ai/add-basement`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements: canvasElements, site: projectSite, cars, uses }) });
+          onApply={async ({ cars, uses, ramp }) => {
+            const res = await fetch(`${API_URL}/api/ai/add-basement`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elements: canvasElements, site: projectSite, cars, uses, ramp: ramp || 'short' }) });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.elements) throw new Error(typeof data.detail === 'string' ? data.detail : `The server answered ${res.status}.`);
             setCanvasElements(cleanElements(data.elements)); setActiveFloor(-1);

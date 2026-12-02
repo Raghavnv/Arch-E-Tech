@@ -3,7 +3,7 @@
  * Used on the new-project form and in the Studio's basement panel.
  */
 export const BASEMENT_USES = { theatre: 'Home theatre', gym: 'Gym', games: 'Games room', store: 'Store', office: 'Home office', laundry: 'Laundry' };
-export const DEFAULT_BASEMENT = { on: false, cars: 1, uses: ['store'] };
+export const DEFAULT_BASEMENT = { on: false, cars: 1, uses: ['store'], ramp: 'short' };
 
 export default function BasementOptions({ value: b, onChange, toggle = true }) {
   const set = (patch) => onChange({ ...b, ...patch });
@@ -24,6 +24,17 @@ export default function BasementOptions({ value: b, onChange, toggle = true }) {
                 className={`h-8 w-10 rounded-lg border text-sm ${b.cars === n ? 'border-indigo-500 bg-indigo-500/15 text-white' : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'}`}>{n}</button>
             ))}
           </div>
+          {b.cars > 0 && (
+            <>
+              <p className="mt-3 text-xs text-zinc-400">Ramp</p>
+              <div className="mt-1.5 flex gap-1.5">
+                {[['short', 'Short, at the front'], ['long', 'Long, beside the house']].map(([id, label]) => (
+                  <button key={id} type="button" onClick={() => set({ ramp: id })}
+                    className={`rounded-lg border px-3 py-1.5 text-xs ${(b.ramp || 'short') === id ? 'border-indigo-500 bg-indigo-500/15 text-white' : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'}`}>{label}</button>
+                ))}
+              </div>
+            </>
+          )}
           <p className="mt-3 text-xs text-zinc-400">Rooms</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {Object.entries(BASEMENT_USES).map(([id, label]) => {
@@ -35,7 +46,7 @@ export default function BasementOptions({ value: b, onChange, toggle = true }) {
             })}
           </div>
           <p className="mt-3 text-[11px] text-zinc-500">
-            {b.cars ? 'Cars go down a ramp in a strip beside the house; on a plot too short for one, a car lift. A pump and electrical room is always added.' : 'A stair down from the house; a pump and electrical room is always added.'}
+            {b.cars ? ((b.ramp || 'short') === 'short' ? 'A short ramp from the gate down to a garage door just under the front of the house.' : 'A gentler ramp down a strip beside the house.') + ' A car lift if the plot is too short.' : 'A stair down from the house; a pump and electrical room is always added.'}
           </p>
         </div>
       )}

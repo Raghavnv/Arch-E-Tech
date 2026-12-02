@@ -289,7 +289,7 @@ export default function NewProject() {
                             // the Number of Floors slider, unless the prompt says otherwise (the generator draws up to 3)
                             prompt: promptWithFloors(config.prompt || 'Default modern house', Math.min(3, config.floors || 1)),
                             outdoor,
-                            ...(basement.on ? { basement: { cars: basement.cars, uses: basement.uses } } : {}),
+                            ...(basement.on ? { basement: { cars: basement.cars, uses: basement.uses, ramp: basement.ramp || 'short' } } : {}),
                             ...(plotGiven ? { plot_width_m: toMetres(plot.width), plot_depth_m: toMetres(plot.depth), facing: plot.facing } : {}),
                             ...(plot.vastu ? { vastu: true } : {}),
                           }),

@@ -1601,7 +1601,15 @@ function walkModel(levels) {
       // its retaining walls, both at the top and down in the basement
       const w = alongZ ? [[q.x, q.z, q.x, q.z + q.d], [q.x + q.w, q.z, q.x + q.w, q.z + q.d]] : [[q.x, q.z, q.x + q.w, q.z], [q.x, q.z + q.d, q.x + q.w, q.z + q.d]];
       const walls = w.map(([a, b, c, d]) => ({ x0: a, z0: b, x1: c, z1: d, depth: 0.22 }));
-      segs.get(level)?.push(...walls);
+      // a front ramp's last metre is under the house: no wall there at ground level, only below
+      const cut = r.under_house ? (r.cover_m || 1.2) : 0;
+      const upper = cut ? walls.map(s => {
+        const ux = s.x1 - s.x0, uz = s.z1 - s.z0, len = Math.hypot(ux, uz) || 1;
+        const downhillAtEnd = (ux * sx + uz * sy) > 0;     // the far end is the low end
+        const k = cut / len;
+        return downhillAtEnd ? { ...s, x1: s.x1 - ux * k, z1: s.z1 - uz * k } : { ...s, x0: s.x0 + ux * k, z0: s.z0 + uz * k };
+      }) : walls;
+      segs.get(level)?.push(...upper);
       if (segs.has(-1)) segs.get(-1).push(...walls);
     }
   }
@@ -2084,7 +2092,11 @@ function CarRamp({ room }) {
   const ribs = Math.floor(len / 0.35);
   const isDay = useContext(DayContext);
   // covered from where the slope is 2.4 m down (a car's headroom under a 0.24 m slab) to the bottom
-  const coverFrom = landing + Math.min(1, 2.4 / drop) * Ls;
+  // a front ramp's last metre or so runs in under the house (room.cover_m); otherwise covered from where
+  // a car has headroom under a slab
+  const under = !!room.under_house;
+  const coverFrom = under ? Math.max(landing, L - (room.cover_m || 1.2)) : landing + Math.min(1, 2.4 / drop) * Ls;
+  const openL = under ? coverFrom : L;                   // the part out in the yard, with parapets
   const lampCount = Math.max(2, Math.round(Ls / 2.5));
   return (
     <group position={[r.x + r.w / 2, 0, r.z + r.d / 2]} rotation={[0, yaw, 0]}>
@@ -2183,12 +2195,17 @@ function CarRamp({ room }) {
       {/* retaining walls, 0.9 m above the ground at the top as a parapet with a coping */}
       {[-1, 1].map(side => (
         <group key={side} position={[side * (W / 2 + wallT / 2), 0, 0]}>
-          <mesh position={[0, (0.9 - drop) / 2, 0]} castShadow receiveShadow>
-            <boxGeometry args={[wallT, drop + 0.9, L]} />
+          {/* below ground the whole length; the parapet above ground only where it is out in the yard */}
+          <mesh position={[0, -drop / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wallT, drop, L]} />
             <meshStandardMaterial color="#c9c3b8" roughness={0.9} />
           </mesh>
-          <mesh position={[0, 0.93, 0]} castShadow>
-            <boxGeometry args={[wallT + 0.06, 0.06, L]} />
+          <mesh position={[0, 0.45, L / 2 - openL / 2]} castShadow receiveShadow>
+            <boxGeometry args={[wallT, 0.9, openL]} />
+            <meshStandardMaterial color="#c9c3b8" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.93, L / 2 - openL / 2]} castShadow>
+            <boxGeometry args={[wallT + 0.06, 0.06, openL]} />
             <meshStandardMaterial color="#9c968c" roughness={0.8} />
           </mesh>
         </group>

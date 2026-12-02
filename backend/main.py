@@ -949,7 +949,8 @@ async def generate_floor_plan(payload: AIPrompt):
         import basement
         try:
             els, report, notes = basement.add(res["elements"], res.get("site"), payload.basement.get("cars", 1),
-                                              payload.basement.get("uses") or ["store"], random.Random())
+                                              payload.basement.get("uses") or ["store"], random.Random(),
+                                              ramp=payload.basement.get("ramp") or "short")
             res["elements"] = els
             res["basement"] = report
             res["notes"] = (res.get("notes") or []) + notes
@@ -963,6 +964,7 @@ class BasementRequest(BaseModel):
     site: dict | None = None
     cars: int = 1
     uses: list[str] = ["store"]
+    ramp: Literal["short", "long"] = "short"     # down the front yard, or the long ramp beside the house
 
 
 @app.post("/api/ai/add-basement")
@@ -970,7 +972,7 @@ def add_basement(req: BasementRequest):
     """A basement under a plan that already exists: ramp or car lift, parking, stair and rooms."""
     import basement
     try:
-        els, report, notes = basement.add(req.elements, req.site, req.cars, req.uses)
+        els, report, notes = basement.add(req.elements, req.site, req.cars, req.uses, ramp=req.ramp)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return {"elements": els, "basement": report, "notes": notes}

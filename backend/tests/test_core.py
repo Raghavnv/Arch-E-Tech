@@ -292,7 +292,12 @@ class Basement(unittest.TestCase):
             way = next(e for e in els if e.get("floor") == 1 and e.get("kind") in ("ramp", "carlift"))
             ground = [e for e in els if (e.get("floor") or 1) == 1 and e["type"] == "room" and not e.get("basement")]
             for g in ground:
-                self.assertFalse(self.overlap(self.box(way), self.box(g)), f"ramp over {g['name']}")
+                if way.get("under_house"):           # a front ramp tucks only its last metre or so under the house
+                    wb_, gb = self.box(way), self.box(g)
+                    ov = min(wb_[2], gb[2]) - max(wb_[0], gb[0]), min(wb_[3], gb[3]) - max(wb_[1], gb[1])
+                    self.assertLessEqual(min(ov) if min(ov) > 0 else 0, 1.2 * 20 + 2, f"ramp far under {g['name']}")
+                else:
+                    self.assertFalse(self.overlap(self.box(way), self.box(g)), f"ramp over {g['name']}")
             # the ramp reaches out to the road: past the house on the road side
             gx0 = min(self.box(g)[0] for g in ground); gy0 = min(self.box(g)[1] for g in ground)
             gx1 = max(self.box(g)[2] for g in ground); gy1 = max(self.box(g)[3] for g in ground)
@@ -305,7 +310,7 @@ class Basement(unittest.TestCase):
     def test_ramp_on_every_side(self):
         for f in "SENW":
             r = self.make(18, 32, f, 2)
-            self.assertEqual(r["basement"]["access"], "ramp", f)
+            self.assertIn(r["basement"]["access"], ("ramp", "front"), f)
             self.check(r, f)
 
     def test_short_plot_gets_a_car_lift(self):

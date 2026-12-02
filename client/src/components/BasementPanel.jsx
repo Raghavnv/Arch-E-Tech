@@ -11,7 +11,7 @@ import { showConfirm } from './AppDialog';
 const money = (n) => `₹${(n / 100000).toFixed(n >= 1e7 ? 0 : 1)} lakh`;
 
 export default function BasementPanel({ report: r, notes = [], has, onApply, onRemove, onClose }) {
-  const [opts, setOpts] = useState({ ...DEFAULT_BASEMENT, on: true, cars: r?.cars ?? 1, uses: r ? usesOf(r) : ['store'] });
+  const [opts, setOpts] = useState({ ...DEFAULT_BASEMENT, on: true, cars: r?.cars ?? 1, uses: r ? usesOf(r) : ['store'], ramp: r?.ramp || 'short' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -20,7 +20,7 @@ export default function BasementPanel({ report: r, notes = [], has, onApply, onR
       {has && r && (
         <>
           <div className="grid grid-cols-3 gap-2">
-            {[['Cars', r.access ? `${r.bays}` : '0', r.access === 'ramp' ? `down a 1:${r.slope} ramp` : r.access === 'lift' ? 'on a car lift' : 'no car access'],
+            {[['Cars', r.access ? `${r.bays}` : '0', r.access === 'front' ? `down a 1:${r.slope} ramp at the front` : r.access === 'ramp' ? `down a 1:${r.slope} ramp` : r.access === 'lift' ? 'on a car lift' : 'no car access'],
               ['Area', `${Math.round(r.area_m2)} m²`, `${r.depth_m} m below the road`],
               ['Cost', money(r.cost_inr), 'dig, walls, tanking' + (r.access === 'lift' ? ', lift' : '')]].map(([l, v, s]) => (
               <div key={l} className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-2">
