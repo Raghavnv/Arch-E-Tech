@@ -38,6 +38,16 @@ RAMP_SLOPES = (5, 4)         # 1:5 (11°), else 1:4: short and steep, as private
 HEADROOM = 2.2               # clear height a car needs under the house
 SOFFIT = PLINTH - 0.2        # underside of the ground floor slab above the road
 TUCK = 1.2                   # a front ramp ends this far in under the front of the house, at the garage door
+# With a front ramp the ground floor stands on a raised plinth (steps up to the front door), so the
+# ramp has less to drop and can run further in under the house while a car still has headroom.
+RAISED = 1.05                # ground floor above the road
+DROP_R = FLOOR - RAISED      # road to basement floor: 2.15 m
+DEEP = HEADROOM - (RAISED - 0.2)   # how far down the ramp must be before it passes under the house: 1.35 m
+
+
+def _front_ramp(s):
+    """(metres of open ramp in the yard incl. the landing, metres under the house) for a 1:s front ramp."""
+    return LANDING + DEEP * s, (DROP_R - DEEP) * s
 LIFT_L = 6.0                 # a car lift platform with its clearances
 BAY_W, BAY_D = 2.7, 5.0
 UNDER = 3.0                  # the aisle carries on this far under the house, so it is 6 m wide
@@ -119,13 +129,16 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     # cars drive straight in off the ramp and park side by side, nose first, so the house only has to be
     # as wide as the cars plus a lobby for the stair
     n_wide = max([n for n in range(1, max(1, cars) + 1) if hw >= _park_w(n) + LOBBY_W] or [0])
-    front_ok = n_wide >= 1 and hd >= BAY_D + 1.0 + TUCK + 0.5
+    # the gentlest slope whose under-house part still leaves room for the parked cars behind it
+    deep_ok = [s_ for s_ in RAMP_SLOPES if hd >= BAY_D + 1.0 + _front_ramp(s_)[1] + 0.5]
+    front_ok = n_wide >= 1 and bool(deep_ok)
     if ramp != "long" and cars and not front_ok:
-        notes.append(f"A front ramp needs a house about {_park_w(1) + LOBBY_W:.1f} m wide and {BAY_D + 1.0 + TUCK + 0.5:.1f} m deep "
+        notes.append(f"A front ramp needs a house about {_park_w(1) + LOBBY_W:.1f} m wide and "
+                     f"{BAY_D + 1.0 + _front_ramp(RAMP_SLOPES[-1])[1] + 0.5:.1f} m deep "
                      f"(this one is {hw:.1f} × {hd:.1f} m), so the ramp runs down beside the house.")
     if ramp != "long" and cars and front_ok:
-        # the house sits far enough back from the road for the ramp, where the plot has the depth for it
-        need = LANDING + DROP * RAMP_SLOPES[-1] - TUCK
+        # the house sits far enough back from the road for the open part of the ramp, where the plot allows
+        need = _front_ramp(deep_ok[-1])[0]
         if front < need:
             room_ = (plot[1] - rear - hd) if plot else need
             if room_ > front:
@@ -134,14 +147,17 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
                 front = moved
                 y_road = hy1 + front * U
                 pb_max = min(hy0, y_road - (plot[1] - rear) * U) if plot else hy0
-        reach = front + TUCK - LANDING                     # metres the slope can use
-        s_front = next((s_ for s_ in RAMP_SLOPES if DROP * s_ <= reach), None)
-        y_g = hy1 - TUCK * U
+        s_front = next((s_ for s_ in deep_ok if _front_ramp(s_)[0] <= front + 0.05), None)
         n_front = min(cars, n_wide)
         if s_front and n_front >= 1:
+            tuck = _front_ramp(s_front)[1]
+            y_g = hy1 - tuck * U
             access, slope, y_b = "front", s_front, y_g
+            notes.append(f"The ground floor stands {RAISED:.2f} m above the road on a raised plinth, with steps up to the "
+                         f"front door, so the ramp is short: {_front_ramp(s_front)[0]:.1f} m in the front yard and "
+                         f"{tuck:.1f} m on under the front of the house to the garage door.")
         elif s_front is None:
-            notes.append(f"A ramp down the front yard needs about {LANDING + DROP * RAMP_SLOPES[-1] - TUCK:.0f} m in front of the "
+            notes.append(f"A ramp down the front yard needs about {_front_ramp(deep_ok[-1])[0]:.1f} m in front of the "
                          f"house (this one has {front:.1f} m), so it runs down beside the house instead.")
     if not access and cars and spare is not None and spare < STRIP + 0.2:
         notes.append(f"The house leaves {spare:.1f} m of the plot's {plot[0]:.1f} m width; a ramp or car lift needs a "
@@ -451,7 +467,8 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
         out_b.append(door_h(px0 + (Wp - gw) / 2, y_b, gw, garage=True, swing=-1))
         rx0 = px0 + (Wp - STRIP * U) / 2
         out_g.append(R("ramp", f"Ramp down (1:{slope})", rx0, y_b, rx0 + STRIP * U, y_road, slope=[0, -1], drop_m=FLOOR,
-                       landing_m=LANDING, cover_m=TUCK, under_house=True, gate=True))
+                       landing_m=LANDING, cover_m=round(_front_ramp(slope)[1], 2), under_house=True, gate=True,
+                       plinth_m=RAISED))
     elif access:
         for i in range(bays):
             by0 = pb + i * BAY_W * U
@@ -493,8 +510,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     area = sum(e["width"] * e["height"] for e in out_b if e["type"] == "room") / U / U
     if access == "front":
         checks.append({"name": "Ramp", "status": "pass" if slope >= 5 else "warn",
-                       "detail": f"1:{slope}, {DROP * slope:.1f} m straight down the front yard from a {LANDING:.0f} m level landing at the gate, "
-                                 f"ending {TUCK:.1f} m under the front of the house at the garage door"
+                       "detail": f"1:{slope}: {_front_ramp(slope)[0]:.1f} m down the front yard from a {LANDING:.0f} m level landing at the gate, "
+                                 f"then {_front_ramp(slope)[1]:.1f} m under the front of the house to the garage door (ground floor "
+                                 f"raised {RAISED:.2f} m, so it drops {DROP_R:.2f} m)"
                                  + ("." if slope >= 5 else "; steep, so ease the first and last metre and use a ribbed finish.")})
     if access == "ramp":
         checks.append({"name": "Ramp", "status": "pass" if slope >= 5 else "warn",
@@ -518,8 +536,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
     cost = area * RATE_M2 + (LIFT_COST if access == "lift" else 0)
     report = {"access": access, "slope": slope, "bays": bays, "cars": cars, "area_m2": round(area, 1), "ramp": ramp,
               "front_yard_m": round(front, 2),
-              "depth_m": DROP, "rooms": made, "stair_under": over, "checks": checks, "cost_inr": round(cost, -4),
-              "ramp_m": round(DROP * slope, 1) if slope else None}
+              "depth_m": DROP_R if access == "front" else DROP, "rooms": made, "stair_under": over, "checks": checks, "cost_inr": round(cost, -4),
+              "ramp_m": round((DROP_R if access == "front" else DROP) * slope, 1) if slope else None,
+              "plinth_m": RAISED if access == "front" else PLINTH}
     return _clear_stair_landing(elements, new), report, notes
 
 

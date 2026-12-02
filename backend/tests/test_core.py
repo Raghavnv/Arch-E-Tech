@@ -295,7 +295,8 @@ class Basement(unittest.TestCase):
                 if way.get("under_house"):           # a front ramp tucks only its last metre or so under the house
                     wb_, gb = self.box(way), self.box(g)
                     ov = min(wb_[2], gb[2]) - max(wb_[0], gb[0]), min(wb_[3], gb[3]) - max(wb_[1], gb[1])
-                    self.assertLessEqual(min(ov) if min(ov) > 0 else 0, 1.2 * 20 + 2, f"ramp far under {g['name']}")
+                    # only as far under as the ramp says it goes (its covered end, to the garage door)
+                    self.assertLessEqual(min(ov) if min(ov) > 0 else 0, way.get("cover_m", 1.2) * 20 + 2, f"ramp far under {g['name']}")
                 else:
                     self.assertFalse(self.overlap(self.box(way), self.box(g)), f"ramp over {g['name']}")
             # the ramp reaches out to the road: past the house on the road side

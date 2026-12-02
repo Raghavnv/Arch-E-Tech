@@ -1300,9 +1300,12 @@ export function HouseModel({ elements, roofStyle = 'pitched', isDay = true, faca
   }, [elements]);
   return (
     <FacadeContext.Provider value={facade}>
+      {plinthOf(elements) > 0 && <RaisedPlinth elements={elements || []} holes={[]} raise={plinthOf(elements)} />}
+      <group position={[0, plinthOf(elements), 0]}>
       {levels.map(({ level, elements: els }, i) => (
         <Storey key={level} elements={els} level={level} isTop={i === levels.length - 1} roofStyle={roofStyle} isDay={isDay} below={levels[i - 1]?.elements} />
       ))}
+      </group>
     </FacadeContext.Provider>
   );
 }
@@ -1566,9 +1569,9 @@ function LevelWatch({ walk, pose, onLevel }) {
  * storey nearest your feet; collisionAt(y) is the walls of that storey plus railings round each flight
  * and the stair openings, so you go up and down the stairs rather than through them.
  */
-function walkModel(levels) {
+function walkModel(levels, raise = 0) {
   const multi = levels.length > 1;
-  const base = (lv) => (multi ? levelY(lv) : 0);
+  const base = (lv) => (multi ? levelY(lv) : 0) + raise;
   const order = levels.map(l => l.level);
   const above = (lv) => order[order.indexOf(lv) + 1];
   const flights = [];
@@ -1597,7 +1600,9 @@ function walkModel(levels) {
       const alongZ = Math.abs(sy) >= Math.abs(sx);
       const L = alongZ ? q.d : q.w, drop = r.drop_m || FLOOR_TO_FLOOR, landing = Math.min(r.landing_m ?? 1, L / 3);
       const n = Math.hypot(sx, sy) || 1;
-      ramps.push({ q, cx: q.x + q.w / 2, cz: q.z + q.d / 2, sx: sx / n, sz: sy / n, L, drop, landing, top: base(level) });
+      // on a raised plinth the ramp starts at the ground, `raise` below the house floor
+      const rr = r.plinth_m || 0;
+      ramps.push({ q, cx: q.x + q.w / 2, cz: q.z + q.d / 2, sx: sx / n, sz: sy / n, L, drop: drop - rr, landing, top: base(level) - rr });
       // its retaining walls, both at the top and down in the basement
       const w = alongZ ? [[q.x, q.z, q.x, q.z + q.d], [q.x + q.w, q.z, q.x + q.w, q.z + q.d]] : [[q.x, q.z, q.x + q.w, q.z], [q.x, q.z + q.d, q.x + q.w, q.z + q.d]];
       const walls = w.map(([a, b, c, d]) => ({ x0: a, z0: b, x1: c, z1: d, depth: 0.22 }));
@@ -1630,6 +1635,12 @@ function walkModel(levels) {
     // the storey nearest your feet; off the edge of an upper floor you stay at its height (rails and
     // walls keep you in), outdoors at ground level
     const lv = levelAt(y);
+    if (raise && (lv === 1 || !multi)) {
+      // outside the house the ground is the plinth's height below the floor: up the steps to go in
+      const indoors = (rooms.get(order.includes(1) ? 1 : lv) || []).some(o => x >= o.q.x - 0.1 && x <= o.q.x + o.q.w + 0.1 && z >= o.q.z - 0.1 && z <= o.q.z + o.q.d + 0.1
+        && o.r.kind !== 'ramp' && o.r.kind !== 'carlift');
+      return indoors ? base(lv) : base(lv) - raise;
+    }
     if (lv === 1 || !multi) return base(lv);
     const inside = (rooms.get(lv) || []).some(o => x >= o.q.x - 0.3 && x <= o.q.x + o.q.w + 0.3 && z >= o.q.z - 0.3 && z <= o.q.z + o.q.d + 0.3);
     return inside ? base(lv) : base(order.includes(1) ? 1 : lv);
@@ -1709,7 +1720,7 @@ export default function Canvas3D({
   }, [elements]);
   const { collisionSegments, bounds } = useProcessedArchitecture(elements.filter(e => (e?.floor || 1) >= 1));
   // the walk covers the whole house: every storey's walls, the stairs between them and the ramp down
-  const walk = useMemo(() => (walkthroughMode ? walkModel(levels) : null), [walkthroughMode, levels]);
+  const walk = useMemo(() => (walkthroughMode ? walkModel(levels, plinthOf(elements)) : null), [walkthroughMode, levels, elements]);
   const [walkLevel, setWalkLevel] = useState(1);
   useEffect(() => { if (import.meta.env.DEV) window.__walk = walk; }, [walk]);
   const height = levels.length ? levels[levels.length - 1].level * FLOOR_TO_FLOOR : FLOOR_TO_FLOOR;
@@ -1757,6 +1768,8 @@ export default function Canvas3D({
   }, []);
   // the ground is open where a ramp goes down to the basement
   const rampHoles = useMemo(() => elements.filter(e => e && e.type === 'room' && e.kind === 'ramp' && (e.floor || 1) === 1).map(roomRect), [elements]);
+  // a house over a basement with a front ramp stands on a raised plinth
+  const raise = useMemo(() => plinthOf(elements), [elements]);
   // the ground, paving and foundation are open over the basement stair as well as the ramp
   const groundHoles = useMemo(() => [...rampHoles,
     ...elements.filter(e => e && e.type === 'stairs' && !e.arrival && (e.floor || 1) < 1).map(stairRect)], [elements, rampHoles]);
@@ -1847,12 +1860,14 @@ export default function Canvas3D({
           ? cutAll([{ x: bounds.centerX - (bounds.width + 5) / 2, z: bounds.centerZ - (bounds.depth + 5) / 2, w: bounds.width + 5, d: bounds.depth + 5 }], groundHoles).map((p, i) => (
             <mesh key={i} position={[p.x + p.w / 2, -0.1, p.z + p.d / 2]} receiveShadow><boxGeometry args={[p.w, 0.2, p.d]} /><meshStandardMaterial color="#2a2724" roughness={0.9} /></mesh>))
           : cutAll(apronPieces, groundHoles).map((p, i) => <Apron key={i} p={p} />))}
-        {quality !== 'fast' && <Plinth edges={plinthEdges} doors={(levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'door')} />}
+        {quality !== 'fast' && <Plinth edges={plinthEdges} height={Math.max(0.45, raise)} doors={(levels.find(l => l.level >= 1)?.elements || []).filter(e => e?.type === 'door')} />}
 
         <FacadeContext.Provider value={facade}>
         <DoorsContext.Provider value={doorsOn}>
         <QualityContext.Provider value={quality}>
         {/* every storey at its height; lights inside, the roof on the top one */}
+        {raise > 0 && <RaisedPlinth elements={elements} holes={groundHoles} raise={raise} />}
+        <group position={[0, raise, 0]}>
         {levels.map(({ level, elements: els }, i) => (
           <Storey
             key={level}
@@ -1865,12 +1880,13 @@ export default function Canvas3D({
             below={levels[i - 1]?.elements}
           />
         ))}
+        </group>
         </QualityContext.Provider>
         </DoorsContext.Provider>
         </FacadeContext.Provider>
 
         {/* room names floating over each room, when looking at the model */}
-        {!walkthroughMode && showLabels && !still && <RoomLabels levels={levels} />}
+        {!walkthroughMode && showLabels && !still && <group position={[0, raise, 0]}><RoomLabels levels={levels} /></group>}
         {walkthroughMode && <PoseProbe out={pose} />}
 
         {/* Controls: First-Person Walkthrough (Feature A) vs Orbit Mode */}
@@ -2086,7 +2102,9 @@ function CarRamp({ room }) {
   const alongZ = Math.abs(sy) >= Math.abs(sx);
   const L = alongZ ? r.d : r.w, across = alongZ ? r.w : r.d;
   const wallT = 0.22, W = across - 2 * wallT;
-  const drop = room.drop_m || FLOOR_TO_FLOOR, landing = Math.min(room.landing_m ?? 1, L / 3);
+  // on a raised plinth the ground is `raise` below the house floor: the ramp starts there and drops the rest
+  const raise = room.plinth_m || 0;
+  const drop = (room.drop_m || FLOOR_TO_FLOOR) - raise, landing = Math.min(room.landing_m ?? 1, L / 3);
   const Ls = L - landing, len = Math.hypot(Ls, drop), theta = Math.atan2(drop, Ls);
   const yaw = Math.atan2(-sx, -sy);
   const ribs = Math.floor(len / 0.35);
@@ -2099,7 +2117,7 @@ function CarRamp({ room }) {
   const openL = under ? coverFrom : L;                   // the part out in the yard, with parapets
   const lampCount = Math.max(2, Math.round(Ls / 2.5));
   return (
-    <group position={[r.x + r.w / 2, 0, r.z + r.d / 2]} rotation={[0, yaw, 0]}>
+    <group position={[r.x + r.w / 2, -raise, r.z + r.d / 2]} rotation={[0, yaw, 0]}>
       {/* landing */}
       <mesh position={[0, -0.1, L / 2 - landing / 2]} receiveShadow>
         <boxGeometry args={[W, 0.2, landing]} />
@@ -2133,7 +2151,7 @@ function CarRamp({ room }) {
       {/* the lower end runs under the house: a covered slab over it from where a car has headroom, lit in
           its soffit, to the garage door at the bottom */}
       {coverFrom < L && (
-        <group position={[0, 0, -L / 2 + (L - coverFrom) / 2]}>
+        <group position={[0, raise, -L / 2 + (L - coverFrom) / 2]}>
           <mesh position={[0, -0.12, 0]} castShadow receiveShadow>
             <boxGeometry args={[across + 0.1, 0.24, L - coverFrom]} />
             <meshStandardMaterial color="#d6d0c6" roughness={0.85} />
@@ -2337,7 +2355,59 @@ function CeilingMaterial({ color = '#f3f1ed' }) {
 
 
 /** A 0.45 m plinth band round the base of the house, standing just proud of the render, open at doorways. */
-function Plinth({ edges, doors = [] }) {
+/** How high a house stands on a raised plinth (over a basement with a front ramp), metres; 0 if not. */
+function plinthOf(elements) {
+  return Math.max(0, ...(elements || []).filter(e => e && e.type === 'room' && e.kind === 'ramp' && e.plinth_m).map(e => e.plinth_m));
+}
+
+/** The raised plinth: solid under the ground floor (open over the ramp and the basement stair), and steps
+ *  from the ground up to every outside door. */
+function RaisedPlinth({ elements, holes, raise }) {
+  const concrete = useSharedPBR('brushed_concrete', 2, 0.4);
+  const ground = useMemo(() => (elements || []).filter(e => e && (e.floor || 1) === 1), [elements]);
+  const rooms = useMemo(() => ground.filter(e => e.type === 'room' && e.kind !== 'ramp' && e.kind !== 'carlift'), [ground]);
+  const mass = useMemo(() => cutAll(rooms.map(roomRect), holes), [rooms, holes]);
+  const steps = useMemo(() => {
+    const inside = (x, z) => rooms.some(r => { const q = roomRect(r); return x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d; });
+    const out = [];
+    for (const d of ground.filter(e => e.type === 'door' && !e.garage)) {
+      const a = ((d.angle || 0) * Math.PI) / 180, L = (d.width || 0) * SCALE;
+      const x0 = (d.left || 0) * SCALE, z0 = (d.top || 0) * SCALE;
+      const mx = x0 + (L / 2) * Math.cos(a), mz = z0 + (L / 2) * Math.sin(a);
+      const nx = -Math.sin(a), nz = Math.cos(a);
+      const pIn = inside(mx + nx * 0.6, mz + nz * 0.6), qIn = inside(mx - nx * 0.6, mz - nz * 0.6);
+      if (pIn === qIn) continue;                         // an inside door, or one onto nothing
+      const ox = pIn ? -nx : nx, oz = pIn ? -nz : nz;    // outwards
+      out.push({ mx, mz, ox, oz, w: L + 0.5, yaw: Math.atan2(ox, oz) });
+    }
+    return out;
+  }, [ground, rooms]);
+  const n = Math.max(3, Math.round(raise / 0.17)), rise = raise / n, tread = 0.3;
+  const mat = concrete ? <meshStandardMaterial {...concrete} color="#d8d3cb" roughness={1} /> : <meshStandardMaterial color="#c9c3b8" roughness={0.9} />;
+  return (
+    <group>
+      {mass.map((p, i) => (
+        <mesh key={i} position={[p.x + p.w / 2, (raise - 0.03) / 2, p.z + p.d / 2]} castShadow receiveShadow>
+          <boxGeometry args={[p.w + 0.18, raise - 0.03, p.d + 0.18]} />
+          {mat}
+        </mesh>
+      ))}
+      {steps.map((s, i) => (
+        <group key={`s${i}`} position={[s.mx, 0, s.mz]} rotation={[0, s.yaw, 0]}>
+          {Array.from({ length: n }).map((_, k) => (
+            // step k counted down from the door: the top one at the threshold, each one a tread further out
+            <mesh key={k} position={[0, (n - k) * rise / 2, 0.12 + (k + 0.5) * tread]} castShadow receiveShadow>
+              <boxGeometry args={[s.w, (n - k) * rise, tread]} />
+              {mat}
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function Plinth({ edges, doors = [], height = 0.45 }) {
   const concrete = useSharedPBR('brushed_concrete', 2, 0.4);
   const pieces = useMemo(() => {
     const spans = doors.map(d => {
@@ -2364,8 +2434,8 @@ function Plinth({ edges, doors = [] }) {
     const len = p.to - p.from, mid = (p.from + p.to) / 2;
     const x = p.horiz ? mid : p.line - p.o[0] * (t / 2), z = p.horiz ? p.line - p.o[1] * (t / 2) : mid;
     return (
-      <mesh key={i} position={[x, 0.225, z]} castShadow receiveShadow>
-        <boxGeometry args={p.horiz ? [len, 0.45, t] : [t, 0.45, len]} />
+      <mesh key={i} position={[x, height / 2, z]} castShadow receiveShadow>
+        <boxGeometry args={p.horiz ? [len, height, t] : [t, height, len]} />
         {concrete ? <meshStandardMaterial {...concrete} color="#d8d3cb" roughness={1} /> : <meshStandardMaterial color="#b9b3aa" roughness={0.9} />}
       </mesh>
     );

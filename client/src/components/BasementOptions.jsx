@@ -46,7 +46,7 @@ export default function BasementOptions({ value: b, onChange, toggle = true }) {
             })}
           </div>
           <p className="mt-3 text-[11px] text-zinc-500">
-            {b.cars ? ((b.ramp || 'short') === 'short' ? 'Straight down from the gate on the front-door side to a garage door just under the front of the house (about 11 m: it drops 2.75 m).' : 'A gentler ramp (about 15 m) down a strip beside the house.') + ' A car lift if the plot is too short.' : 'A stair down from the house; a pump and electrical room is always added.'}
+            {b.cars ? ((b.ramp || 'short') === 'short' ? 'Straight down from the gate on the front-door side to a garage door just under the front of the house (about 6.5 m in the yard: the ground floor is raised 1 m, with steps up to the door).' : 'A gentler ramp (about 15 m) down a strip beside the house.') + ' A car lift if the plot is too short.' : 'A stair down from the house; a pump and electrical room is always added.'}
           </p>
         </div>
       )}
