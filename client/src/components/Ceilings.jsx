@@ -89,9 +89,9 @@ function holesOverlap(rect, holes) {
 export function RoomCeiling({ rect, style = 'plain', color = '#f3f1ed', top, day, holes = [] }) {
   const { x, z, w, d } = rect;
   if (style === 'plain' || holesOverlap(rect, holes)) {
-    return <Slab x={x} z={z} w={w} d={d} y={top + 0.04} t={0.08} color={color} />;
+    return <Slab x={x} z={z} w={w} d={d} y={top + 0.035} t={0.08} color={color} />;
   }
-  const base = <Slab x={x} z={z} w={w} d={d} y={top + 0.04} t={0.08} color={style === 'wood' || style === 'beams' ? '#efe8dc' : color} />;
+  const base = <Slab x={x} z={z} w={w} d={d} y={top + 0.035} t={0.08} color={style === 'wood' || style === 'beams' ? '#efe8dc' : color} />;
   const band = Math.min(0.7, Math.min(w, d) * 0.2);
   if (style === 'cove') {
     const drop = 0.28;
@@ -134,7 +134,7 @@ export function RoomCeiling({ rect, style = 'plain', color = '#f3f1ed', top, day
         ? <mesh key={i} position={[x + w / 2, top - 0.06, z + o + 0.04]}><boxGeometry args={[w - 0.04, 0.05, 0.08]} /><meshStandardMaterial color={i % 3 ? WOOD : '#a47448'} roughness={0.6} /></mesh>
         : <mesh key={i} position={[x + o + 0.04, top - 0.06, z + d / 2]}><boxGeometry args={[0.08, 0.05, d - 0.04]} /><meshStandardMaterial color={i % 3 ? WOOD : '#a47448'} roughness={0.6} /></mesh>);
     }
-    return <group><Slab x={x} z={z} w={w} d={d} y={top + 0.04} t={0.08} color="#2a2420" />{slats}</group>;
+    return <group><Slab x={x} z={z} w={w} d={d} y={top + 0.035} t={0.08} color="#2a2420" />{slats}</group>;
   }
   if (style === 'pop') {
     const r = Math.max(0.5, Math.min(w, d) / 2 - band * 0.6);
@@ -204,7 +204,7 @@ export function RoomCeiling({ rect, style = 'plain', color = '#f3f1ed', top, day
         ? <mesh key={i} position={[x + w / 2, top - drop / 2, z + o]}><boxGeometry args={[w - 0.04, drop, 0.05]} /><meshStandardMaterial color={WOOD} roughness={0.6} /></mesh>
         : <mesh key={i} position={[x + o, top - drop / 2, z + d / 2]}><boxGeometry args={[0.05, drop, d - 0.04]} /><meshStandardMaterial color={WOOD} roughness={0.6} /></mesh>);
     }
-    return <group><Slab x={x} z={z} w={w} d={d} y={top + 0.04} t={0.08} color="#2a2420" />{slats}</group>;
+    return <group><Slab x={x} z={z} w={w} d={d} y={top + 0.035} t={0.08} color="#2a2420" />{slats}</group>;
   }
   if (style === 'coffered_wood') {
     const nx = Math.max(2, Math.round(w / 1.2)), nz = Math.max(2, Math.round(d / 1.2));

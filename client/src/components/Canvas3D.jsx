@@ -1076,7 +1076,8 @@ function CeilingsAndLights({ rooms, holes, isDay, withCeiling }) {
   return (
     <group>
       {withCeiling && cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind) && !(r.ceiling?.style && r.ceiling.style !== 'plain')).map(roomRect), holes).map((p, i) => (
-        <mesh key={`c-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.04, p.z + p.d / 2]} receiveShadow>
+        // a hair below the slab over it: their undersides in one plane flickered
+        <mesh key={`c-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.035, p.z + p.d / 2]} receiveShadow>
           <boxGeometry args={[p.w, 0.08, p.d]} />
           <CeilingMaterial color={rooms.find(r => { const q = roomRect(r); return p.x >= q.x - 0.01 && p.z >= q.z - 0.01 && p.x + p.w <= q.x + q.w + 0.01 && p.z + p.d <= q.z + q.d + 0.01; })?.ceiling?.color || '#f3f1ed'} />
         </mesh>
@@ -1231,7 +1232,7 @@ function DevHandle() {
 }
 
 /** One storey: everything drawn on that floor, lifted to its height. */
-function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [] }) {
+function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [], above = [] }) {
   const { wallData, standaloneOpenings, furniture, stairs, stairHoles, railings } = useProcessedArchitecture(elements);
   const roomRects = useMemo(() => elements.filter(el => el && el.type === 'room' && !OPEN_AIR.has(el.kind)).map(roomRect), [elements]);
   const rooms = useMemo(() => elements.filter(el => el && el.type === 'room'), [elements]);
@@ -1260,6 +1261,14 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [] 
     return (fromBelow.length ? fromBelow : stairHoles.filter(s => s.arrival)).map(stairRect);
   }, [below, stairHoles]);
   const lightsOn = roofStyle !== 'none' || !isTop;
+  // the slab over this storey: under the storey above it's a ceiling; a basement's open roof is paving
+  const roofOf = useMemo(() => {
+    const pieces = cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind)).map(roomRect), holesAbove);
+    if (level >= 1 || !above?.length) return { covered: pieces, exposed: [] };
+    const over = above.filter(e => e && e.type === 'room' && e.kind !== 'ramp' && e.kind !== 'carlift').map(roomRect);
+    const exposed = cutAll(pieces, over).filter(p => p.w > 0.2 && p.d > 0.2);
+    return { covered: cutAll(pieces, exposed), exposed };
+  }, [rooms, holesAbove, level, above]);
   return (
     <DayContext.Provider value={isDay}>
     <group position={[0, levelY(level), 0]}>
@@ -1279,10 +1288,18 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [] 
       {/* lower storeys always have a ceiling (the next floor's slab); the top one when the roof is on */}
       {lightsOn && <CeilingsAndLights rooms={rooms} holes={holesAbove} isDay={isDay} withCeiling={isTop} />}
       {/* a lower floor is roofed by the floor above, and by a terrace slab wherever nothing is built on it */}
-      {!isTop && cutAll(rooms.filter(r => !OPEN_AIR.has(r.kind)).map(roomRect), holesAbove).map((p, i) => (
-        <mesh key={`t-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1 + nudge(i) / 2, p.z + p.d / 2]} castShadow receiveShadow>
+      {!isTop && roofOf.covered.map((p, i) => (
+        <mesh key={`t-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1 + nudge(i) / 2 - (level < 1 ? 0.008 : 0), p.z + p.d / 2]} castShadow receiveShadow>
           <boxGeometry args={[p.w + 0.2 - nudge(i), 0.2 + nudge(i), p.d + 0.2 - nudge(i)]} />
           <CeilingMaterial color="#efece6" />
+        </mesh>
+      ))}
+      {/* a basement's roof where no house stands on it is paving at ground level, not a white ceiling slab;
+          a hair above the paving round the house so the two don't flicker */}
+      {!isTop && roofOf.exposed.map((p, i) => (
+        <mesh key={`x-${i}`} position={[p.x + p.w / 2, WALL_HEIGHT + 0.1 + 0.012, p.z + p.d / 2]} castShadow receiveShadow>
+          <boxGeometry args={[p.w + 0.2, 0.2, p.d + 0.2]} />
+          <meshStandardMaterial color="#b8ab9a" roughness={0.85} />
         </mesh>
       ))}
       {isTop && <Roof rooms={rooms.filter(r => !OPEN_AIR.has(r.kind))} style={roofStyle} />}
@@ -1303,7 +1320,7 @@ export function HouseModel({ elements, roofStyle = 'pitched', isDay = true, faca
       {plinthOf(elements) > 0 && <RaisedPlinth elements={elements || []} holes={[]} raise={plinthOf(elements)} />}
       <group position={[0, plinthOf(elements), 0]}>
       {levels.map(({ level, elements: els }, i) => (
-        <Storey key={level} elements={els} level={level} isTop={i === levels.length - 1} roofStyle={roofStyle} isDay={isDay} below={levels[i - 1]?.elements} />
+        <Storey key={level} elements={els} level={level} isTop={i === levels.length - 1} roofStyle={roofStyle} isDay={isDay} below={levels[i - 1]?.elements} above={levels[i + 1]?.elements} />
       ))}
       </group>
     </FacadeContext.Provider>
@@ -1878,6 +1895,7 @@ export default function Canvas3D({
             roofStyle={roofStyle}
             isDay={isDay}
             below={levels[i - 1]?.elements}
+            above={levels[i + 1]?.elements}
           />
         ))}
         </group>
@@ -2307,7 +2325,7 @@ function Skirting({ rooms, doors, walls = [] }) {
       return { x0: Math.min(x0, x0 + L * Math.cos(a)), x1: Math.max(x0, x0 + L * Math.cos(a)), z0: Math.min(z0, z0 + L * Math.sin(a)), z1: Math.max(z0, z0 + L * Math.sin(a)) };
     });
     rooms.forEach(r => {
-      if (OPEN_AIR.has(r.kind) || ['parking', 'staircase', 'lift', 'hallway'].includes(r.kind)) return;
+      if (OPEN_AIR.has(r.kind) || ['parking', 'staircase', 'lift', 'hallway', 'ramp', 'carlift'].includes(r.kind)) return;
       const q = roomRect(r);
       const sides = [
         { h: true, c: q.z, lo: q.x, hi: q.x + q.w, n: 1 }, { h: true, c: q.z + q.d, lo: q.x, hi: q.x + q.w, n: -1 },
@@ -2317,18 +2335,22 @@ function Skirting({ rooms, doors, walls = [] }) {
       const lines = walls.map(w => {
         const a = ((w.angle || 0) * Math.PI) / 180, L = (w.width || 0) * SCALE;
         const x0 = (w.left || 0) * SCALE, z0 = (w.top || 0) * SCALE, x1 = x0 + L * Math.cos(a), z1 = z0 + L * Math.sin(a);
-        return Math.abs(Math.sin(a)) < 0.5 ? { h: true, c: z0, lo: Math.min(x0, x1), hi: Math.max(x0, x1) } : { h: false, c: x0, lo: Math.min(z0, z1), hi: Math.max(z0, z1) };
+        const half = ((w.height || 8) * SCALE) / 2;          // the wall's own thickness, halved
+        return Math.abs(Math.sin(a)) < 0.5 ? { h: true, c: z0, half, lo: Math.min(x0, x1), hi: Math.max(x0, x1) } : { h: false, c: x0, half, lo: Math.min(z0, z1), hi: Math.max(z0, z1) };
       });
       sides.forEach(sd => {
-        const runs = lines.filter(l => l.h === sd.h && Math.abs(l.c - sd.c) < 0.25).map(l => [Math.max(sd.lo + inset, l.lo), Math.min(sd.hi - inset, l.hi)]).filter(([a, b]) => b - a > 0.1);
-        runs.forEach(([lo0, hi0]) => {
+        // the wall along this side: its line can sit on the room's edge (a drawn plan) or up to half a wall
+        // outside it (a read plan, whose rooms stop at the wall's face); the skirting goes on the wall's face
+        const runs = lines.filter(l => l.h === sd.h && (l.c - sd.c) * sd.n <= 0.05 && (sd.c - l.c) * sd.n <= l.half + 0.3)
+          .map(l => [Math.max(sd.lo + inset, l.lo), Math.min(sd.hi - inset, l.hi), l.c + sd.n * (l.half + T / 2)]).filter(([a, b]) => b - a > 0.1);
+        runs.forEach(([lo0, hi0, face]) => {
         const cuts = gaps.filter(g => (sd.h ? Math.abs((g.z0 + g.z1) / 2 - sd.c) < 0.3 && g.x1 - g.x0 > 0.2 : Math.abs((g.x0 + g.x1) / 2 - sd.c) < 0.3 && g.z1 - g.z0 > 0.2))
           .map(g => (sd.h ? [g.x0 - 0.05, g.x1 + 0.05] : [g.z0 - 0.05, g.z1 + 0.05])).sort((a, b) => a[0] - b[0]);
         let at = lo0;
         for (const [a, b] of [...cuts, [hi0, hi0]]) {
           const e = Math.min(a, hi0);
           if (e - at > 0.1) {
-            const mid = (at + e) / 2, len = e - at, off = sd.c + sd.n * inset;
+            const mid = (at + e) / 2, len = e - at, off = face;
             out.push(sd.h ? { x: mid, z: off, w: len, d: T } : { x: off, z: mid, w: T, d: len });
           }
           at = Math.max(at, b);
@@ -2486,12 +2508,6 @@ function RaisedPlinth({ elements, holes, raise }) {
         <mesh key={i} position={[p.x + p.w / 2, (raise - 0.03) / 2, p.z + p.d / 2]} castShadow receiveShadow>
           <boxGeometry args={[p.w + 0.18, raise - 0.03, p.d + 0.18]} />
           {mat}
-        </mesh>
-      ))}
-      {podium.map((p, i) => (
-        <mesh key={`p${i}`} position={[p.x + p.w / 2, raise + 0.012, p.z + p.d / 2]} receiveShadow>
-          <boxGeometry args={[p.w, 0.03, p.d]} />
-          <meshStandardMaterial color="#b8ab9a" roughness={0.85} />
         </mesh>
       ))}
       {plan.flights.map((f, i) => <Flight key={`f${i}`} f={f} />)}
