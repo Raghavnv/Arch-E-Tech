@@ -615,6 +615,38 @@ export function BudgetPanel({ elements, setElements, costs, projectId, apiUrl, o
   );
 }
 
+
+// extra detail most people don't need first: one line that opens to show it
+export function More({ label, children, className = 'mt-4' }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={className}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="flex w-full items-center justify-between rounded-lg border border-zinc-800 px-3 py-2 text-[11px] font-medium text-zinc-300 hover:bg-zinc-900">
+        {label}<span className={`text-zinc-500 transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+
+// one check in a list: passing ones are a single line (tap to read why), so only what needs work is read
+export function CheckCard({ title, badge, status, children }) {
+  const [open, setOpen] = useState(false);
+  const quiet = status === 'pass';
+  const shown = !quiet || open;
+  return (
+    <li className={`rounded-lg border border-zinc-800 ${quiet ? 'bg-transparent' : 'bg-zinc-900'}`}>
+      <button type="button" onClick={() => quiet && setOpen(o => !o)} aria-expanded={quiet ? open : undefined}
+        className={`flex w-full items-center justify-between gap-2 p-2.5 text-left ${quiet ? 'cursor-pointer hover:bg-zinc-900/60' : 'cursor-default'}`}>
+        <span className={`text-xs font-medium ${quiet ? 'text-zinc-400' : 'text-zinc-100'}`}>{title}</span>
+        {badge}
+      </button>
+      {shown && children && <div className="-mt-1 px-2.5 pb-2.5 text-[11px] leading-snug text-zinc-400">{children}</div>}
+    </li>
+  );
+}
+
 // ------------------------------------------------------------------------------------------------
 // Vastu check: the ground floor against the usual Vastu guidelines, for any plan
 // ------------------------------------------------------------------------------------------------
@@ -686,13 +718,8 @@ export function VastuPanel({ elements, site, projectId, apiUrl, onClose }) {
           </div>
           <ul className="mt-3 space-y-2">
             {report.checks.map((c, i) => (
-              <li key={i} className="rounded-lg border border-zinc-800 bg-zinc-900 p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-zinc-100">{c.rule}</span>
-                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${STATUS[c.status][0]}`}>{STATUS[c.status][1]}</span>
-                </div>
-                <p className="mt-1 text-[11px] leading-snug text-zinc-400">{c.detail}</p>
-              </li>
+              <CheckCard key={i} title={c.rule} status={c.status}
+                badge={<span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${STATUS[c.status][0]}`}>{STATUS[c.status][1]}</span>}>{c.detail}</CheckCard>
             ))}
           </ul>
           <button onClick={() => check()} className="btn-secondary mt-3 w-full py-1.5 text-xs">
@@ -812,13 +839,8 @@ export function RulesPanel({ elements, site, projectId, apiUrl, rainwaterTank = 
               <p className="label-caps">{g.toUpperCase()}</p>
               <ul className="mt-1.5 space-y-2">
                 {report.checks.filter(c => c.group === g).map((c, i) => (
-                  <li key={i} className="rounded-lg border border-zinc-800 bg-zinc-900 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-zinc-100">{c.rule}</span>
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${BADGE[c.status][0]}`}>{BADGE[c.status][1]}</span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-snug text-zinc-400">{c.detail}</p>
-                  </li>
+                  <CheckCard key={i} title={c.rule} status={c.status}
+                    badge={<span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${BADGE[c.status][0]}`}>{BADGE[c.status][1]}</span>}>{c.detail}</CheckCard>
                 ))}
               </ul>
             </div>
@@ -1198,9 +1220,11 @@ export function MaterialsPanel({ elements, projectName, apiUrl, onClose }) {
             </table>
           )}
 
-          <ul className="mt-3 space-y-0.5 text-[10px] leading-snug text-zinc-600">
-            {data.assumptions.map((a, i) => <li key={i}>· {a}</li>)}
-          </ul>
+          <More label="How this was worked out" className="mt-3">
+            <ul className="space-y-0.5 text-[10px] leading-snug text-zinc-500">
+              {data.assumptions.map((a, i) => <li key={i}>· {a}</li>)}
+            </ul>
+          </More>
         </div>
       )}
     </Panel>
@@ -1440,8 +1464,6 @@ export function LoanPanel({ elements, houseCost, projectId, apiUrl, onClose }) {
             ))}
           </div>
           <ul className="mt-3 space-y-1.5 text-[11px] leading-snug text-zinc-300">
-            <li className="flex gap-1.5"><span className="text-indigo-400">›</span>
-              <span>{lakh(interest)} interest over {years} years.</span></li>
             <li className="flex gap-1.5"><span className={afford ? 'text-emerald-400' : 'text-rose-400'}>›</span>
               <span>{afford
                 ? `Fits your income: you could borrow up to ${lakh(eligible)}.`
@@ -1454,8 +1476,6 @@ export function LoanPanel({ elements, houseCost, projectId, apiUrl, onClose }) {
               <li className="flex gap-1.5"><span className="text-indigo-400">›</span>
                 <span>About {lakh(schedule.pre)} interest while it's built ({schedule.months} months).</span></li>
             )}
-            <li className="flex gap-1.5"><span className="text-indigo-400">›</span>
-              <span>Tax: up to ₹2 L interest and ₹1.5 L principal deductible (old regime).</span></li>
           </ul>
           <p className="label-caps mt-4">EACH YEAR</p>
           <div className="mt-2 flex h-24 items-end gap-px" role="img" aria-label="Principal and interest paid each year">
@@ -1473,8 +1493,8 @@ export function LoanPanel({ elements, houseCost, projectId, apiUrl, onClose }) {
           </div>
           {schedule && (
             <>
-              <p className="label-caps mt-4">PAID OUT WITH THE BUILD</p>
-              <table className="mt-1.5 w-full text-[11px]">
+              <More label="When the money is paid, stage by stage">
+              <table className="w-full text-[11px]">
                 <thead><tr className="text-left text-zinc-500"><th className="py-1 font-normal">Stage</th><th className="font-normal">Month</th><th className="text-right font-normal">Your money</th><th className="text-right font-normal">Loan</th></tr></thead>
                 <tbody>
                   {schedule.rows.map((r, i) => (
@@ -1487,9 +1507,10 @@ export function LoanPanel({ elements, houseCost, projectId, apiUrl, onClose }) {
                   ))}
                 </tbody>
               </table>
+              </More>
             </>
           )}
-          <p className="mt-3 text-[10px] leading-snug text-zinc-500">An estimate, not a loan offer.</p>
+          <p className="mt-3 text-[10px] leading-snug text-zinc-500">An estimate, not a loan offer. Up to ₹2 L interest and ₹1.5 L principal a year is tax-deductible (old regime).</p>
         </div>
       </div>
     </Panel>

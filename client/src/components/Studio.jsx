@@ -147,7 +147,6 @@ export default function Studio() {
   const hasBasement = canvasElements.some(e => e.floor === -1);
   const totalFloors = Math.min(9, Math.max(3, usedFloors + 1));   // one empty floor above, up to 9
   const [isSaving, setIsSaving] = useState(false);
-  const [complianceResult, setComplianceResult] = useState(null);
   
   const [showCostModal, setShowCostModal] = useState(false);
   const [blueprintMode, setBlueprintMode] = useState(false);
@@ -827,41 +826,6 @@ export default function Studio() {
             </div>
           </div>
 
-          <div className="h-px bg-zinc-800/50 w-full"></div>
-
-          <div>
-            <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-3">Assistants</h3>
-            <div className="space-y-2">
-              <button 
-                onClick={async () => {
-                  setComplianceResult({ status: 'loading', messages: ['Analyzing structural integrity with AI...'] });
-                  try {
-                    const res = await fetch(`${API_URL}/api/ai/compliance`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ elements: canvasElements })
-                    });
-                    const data = await res.json();
-                    setComplianceResult({ status: data.status, messages: data.messages });
-                  } catch (err) {
-                    console.error(err);
-                    setComplianceResult({ status: 'warning', messages: ['Network error. Could not connect to AI.'] });
-                  }
-                }}
-                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
-              >
-                <span className="flex items-center gap-2 text-zinc-300"><MessageSquare className="w-4 h-4 text-white" /> Code Compliance RAG</span>
-                <ChevronRight className="w-3 h-3 text-zinc-600" />
-              </button>
-              <button 
-                onClick={() => setShowCostModal(true)}
-                className="w-full flex items-center justify-between bg-zinc-900 hover:bg-zinc-800 transition-colors p-3 rounded-lg border border-zinc-800 text-left text-xs"
-              >
-                <span className="flex items-center gap-2 text-zinc-300"><Calculator className="w-4 h-4 text-white" /> Live Cost Takeoff</span>
-                <span className="text-emerald-400 font-mono">{money(costData.total)}</span>
-              </button>
-            </div>
-          </div>
 
         </div>
 
@@ -1352,57 +1316,6 @@ export default function Studio() {
         </div>
       )}
 
-      {/* Compliance Modal */}
-      {complianceResult && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="flex items-start justify-between mb-6">
-              <div className="flex items-center gap-3">
-                {complianceResult.status === 'success' ? (
-                  <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
-                    <CheckCircle className="w-5 h-5 text-emerald-500" />
-                  </div>
-                ) : complianceResult.status === 'loading' ? (
-                  <div className="w-10 h-10 rounded-full bg-indigo-500/10 flex items-center justify-center">
-                    <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-                  </div>
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center">
-                    <AlertTriangle className="w-5 h-5 text-red-500" />
-                  </div>
-                )}
-                <div>
-                  <h3 className="text-lg font-bold text-white">AI Inspector</h3>
-                  <p className="text-xs text-zinc-400">
-                    {complianceResult.status === 'success' ? 'Compliance Check Passed' : complianceResult.status === 'loading' ? 'Analyzing...' : 'Issues Found'}
-                  </p>
-                </div>
-              </div>
-              <button onClick={() => setComplianceResult(null)} className="text-zinc-500 hover:text-white transition-colors">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            
-            <div className="bg-zinc-900 rounded-lg p-4 max-h-60 overflow-y-auto custom-scrollbar">
-              <ul className="space-y-3">
-                {complianceResult.messages.map((msg, idx) => (
-                  <li key={idx} className="flex gap-2 text-sm text-zinc-300">
-                    <span className="text-zinc-600 mt-0.5">•</span>
-                    <span>{msg}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            
-            <button 
-              onClick={() => setComplianceResult(null)}
-              className="w-full mt-6 py-3 rounded-xl bg-white text-black font-semibold hover:bg-zinc-200 transition-colors"
-            >
-              Acknowledge
-            </button>
-          </div>
-        </div>
-      )}
       {fittedOpen && <FittedModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setFittedOpen(false)} />}
       {styleOpen && <DesignStyleModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setStyleOpen(false)}
         onSee={() => { setStyleOpen(false); setActiveTab('3D'); if (roofStyle === 'none') setRoofStyle('flat'); }} />}

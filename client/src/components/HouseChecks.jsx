@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Layers, Accessibility, Activity, Loader2, Check, AlertTriangle, Info, X as XIcon } from 'lucide-react';
-import { Panel } from './StudioTools';
+import { Panel, CheckCard } from './StudioTools';
 import { accessibility, quakeWind, SEISMIC } from '../utils/houseChecks';
 import { lakh } from '../utils/loan';
 
@@ -16,14 +16,10 @@ function Items({ items }) {
       {items.map((it, i) => {
         const [I, c] = ICON[it.status] || ICON.info;
         return (
-          <li key={i} className="flex gap-2.5 rounded-lg border border-zinc-800 px-3 py-2">
-            <I className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${c}`} />
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-zinc-100">{it.title}</p>
-              <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">{it.detail}</p>
-              {it.fix && <p className="mt-1 text-[11px] text-indigo-300">{it.fix}</p>}
-            </div>
-          </li>
+          <CheckCard key={i} title={it.title} status={it.status} badge={<I className={`h-3.5 w-3.5 shrink-0 ${c}`} />}>
+            {it.detail}
+            {it.fix && <p className="mt-1 text-indigo-300">{it.fix}</p>}
+          </CheckCard>
         );
       })}
     </ul>
