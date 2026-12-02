@@ -244,10 +244,19 @@ def _drop_stubs(walls, t, px_per_m, max_len_m=1.2):
         bx0, by0, bx1, by1 = min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3])
         gap = t * 1.5
         return ax0 - gap <= bx1 and bx0 - gap <= ax1 and ay0 - gap <= by1 and by0 - gap <= ay1
+    def end_joined(w, x, y):
+        gap = t * 1.5
+        return any(o is not w and min(o[0], o[2]) - gap <= x <= max(o[0], o[2]) + gap
+                   and min(o[1], o[3]) - gap <= y <= max(o[1], o[3]) + gap for o in walls)
     out = []
     for w in walls:
         length = max(abs(w[2] - w[0]), abs(w[3] - w[1]))
         if length < max_len_m * px_per_m and not any(o is not w and touches(w, o) for o in walls):
+            continue
+        # a short piece joined at one end only, or under 0.9 m, is a door jamb, furniture or text read as
+        # wall (on test drawings every wall under 1.5 m that wasn't closed at both ends was false)
+        joined = end_joined(w, w[0], w[1]) + end_joined(w, w[2], w[3])
+        if length < 0.9 * px_per_m or (length < 1.5 * px_per_m and joined < 2):
             continue
         out.append(w)
     return out
@@ -353,7 +362,7 @@ def _largest_rect(sel):
     return out
 
 
-def _fit_rects(rooms, labels, texts_by_room, px_per_m):
+def _fit_rects(rooms, labels, texts_by_room, px_per_m, mask=None):
     """Each room as rectangles that lie inside its own floor, never past it: the biggest rectangle in
     the region, then (for an L- or T-shaped region) the biggest of what is left while it is a usable
     space, up to three. A second piece with a name written in it becomes that room; an unnamed long,
@@ -361,7 +370,7 @@ def _fit_rects(rooms, labels, texts_by_room, px_per_m):
     out = []
     for kind, x, y, w, h, area, comp in rooms:
         crop = labels[y:y + h, x:x + w] == comp
-        f = 2 if max(w, h) > 240 else 1                 # work on a half-size copy of big regions
+        f = max(1, -(-max(w, h) // 160))                # work on a copy no more than ~160 cells a side
         sel = crop[::f, ::f].copy()
         texts = [t for t in texts_by_room.get(comp, []) if "sx" in t]
         pieces = []
@@ -380,6 +389,14 @@ def _fit_rects(rooms, labels, texts_by_room, px_per_m):
             continue
         for i, (px, py, pw, ph) in enumerate(pieces):
             key = comp if i == 0 else f"{comp}:p{i}"
+            # each piece is typed by what the model saw inside it, not by the whole region's majority
+            if mask is not None and len(pieces) > 1:
+                sub = mask[py:py + ph, px:px + pw][labels[py:py + ph, px:px + pw] == comp]
+                if sub.size:
+                    counts = np.bincount(sub, minlength=len(CLASSES))
+                    best = max(ROOM_CLASSES, key=lambda k_: counts[C[k_]])
+                    if counts[C[best]] > 0:
+                        kind = best
             inside = [t for t in texts if px <= t["sx"] <= px + pw and py <= t["sy"] <= py + ph]
             if i == 0:
                 # the main piece takes the names written inside it; a name in a scrap too small to be a
@@ -503,7 +520,7 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
         return {"id": _id(kind), "type": kind, "left": ux(x0), "top": uy(y0), "width": max(1, uy(y1) - uy(y0)),
                 "height": thick, "angle": 90, **extra}
 
-    rooms = _split_open(_fit_rects(rooms, room_labels, texts_by_room, px_per_m), texts_by_room, px_per_m)
+    rooms = _split_open(_fit_rects(rooms, room_labels, texts_by_room, px_per_m, mask), texts_by_room, px_per_m)
     # room types: a readable name inside the room wins; otherwise the model's majority class
     typed = []
     for r in rooms:
@@ -516,6 +533,10 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
         elif kind == "other_room":
             long_, short = max(w, hgt), max(1, min(w, hgt))
             app_kind = "hallway" if long_ / short > 2.5 or area / px_per_m ** 2 < 4 else "dining"
+        elif kind == "bedroom" and (min(w, hgt) / px_per_m < 2.0 or w * hgt / px_per_m ** 2 < 5.5):
+            # too narrow or small to sleep in: a corridor if it is long, else a utility / store
+            long_, short = max(w, hgt), max(1, min(w, hgt))
+            app_kind = "hallway" if long_ / short > 2.2 else "utility"
         else:
             app_kind = kind
         typed.append([app_kind, r, bool(named)])
