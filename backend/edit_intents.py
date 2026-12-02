@@ -17,7 +17,8 @@ FT = 0.3048
 KIND_WORDS = [  # (pattern, kind), longest first
     (r"master\s+bed(?:room)?|master\s+suite|main\s+bedroom|the\s+master|master", "master_bedroom"),
     (r"guest\s+bed(?:room)?|kids?'?s?\s+(?:bed)?room|children'?s\s+room|bed\s?room|bed rm", "bedroom"),
-    (r"family\s+lounge|lounge|family\s+room|tv\s+room|media\s+room", "lounge"),
+    (r"family\s+lounge|lounge|family\s+room|tv\s+room|media\s+room|home\s+gym|gym|home\s+theat(?:re|er)|theat(?:re|er)\s+room|"
+     r"games?\s?room|play\s?room|home\s+bar|bar\s+(?:counter|area)|entertainment\s+room", "lounge"),
     (r"living\s+room|living\s+area|drawing\s+room|sitting\s+room|living|hall(?!way)", "living"),
     (r"dining\s+room|dining\s+area|dining", "dining"),
     (r"kitchen", "kitchen"),
@@ -25,14 +26,19 @@ KIND_WORDS = [  # (pattern, kind), longest first
     (r"study|office|home\s+office|library|work\s?room", "study"),
     (r"utility|laundry|store\s?room|storage\s+room|store|pantry|pooja\s+room|puja\s+room|prayer\s+room|mandir\s+room", "utility"),
     (r"walk-?in\s+closet|walk-?in|closet|dressing\s+room|wardrobe\s+room", "closet"),
-    (r"hallway|corridor|passage|lobby|foyer", "hallway"),
-    (r"balcon(?:y|ies)", "balcony"), (r"patio|sit-?\s?out|verandah?|porch|courtyard", "patio"),
-    (r"terrace|roof\s+terrace|roof\s+garden", "terrace"), (r"deck", "deck"),
+    (r"hallway|corridor|passage|lobby|foyer|stair\s?(?:case|way)|stairs", "hallway"),
+    (r"garage|car\s+parking|parking|car\s+shed", "utility"),
+    (r"balcon(?:y|ies)", "balcony"), (r"patio|sit-?\s?out|verandah?|porch|courtyard|garden|lawn", "patio"),
+    (r"terrace|roof\s+terrace|roof\s+garden", "terrace"), (r"swimming\s+pool|pool|deck", "deck"),
 ]
 NEW_NAME = {"pooja": "Pooja Room", "puja": "Pooja Room", "prayer": "Pooja Room", "mandir": "Pooja Room", "store": "Store Room",
             "pantry": "Pantry", "laundry": "Laundry", "guest": "Guest Bedroom", "kid": "Kids' Bedroom", "children": "Kids' Bedroom",
             "office": "Home Office", "library": "Library", "powder": "Powder Room", "sit": "Sit-out", "verand": "Verandah",
-            "porch": "Porch", "courtyard": "Courtyard", "roof garden": "Roof Garden", "dressing": "Dressing Room"}
+            "porch": "Porch", "courtyard": "Courtyard", "roof garden": "Roof Garden", "dressing": "Dressing Room",
+            "home gym": "Home Gym", "gym": "Home Gym", "home theat": "Home Theatre", "theat": "Home Theatre",
+            "game": "Games Room", "play": "Play Room", "home bar": "Bar", "bar": "Bar", "entertainment": "Entertainment Room",
+            "garage": "Garage", "car parking": "Car Parking", "parking": "Car Parking", "car shed": "Car Parking",
+            "stair": "Staircase", "garden": "Garden", "lawn": "Lawn", "swimming pool": "Swimming Pool", "pool": "Swimming Pool"}
 SIDE_WORDS = {"north": "N", "south": "S", "east": "E", "west": "W", "top": "N", "bottom": "S", "right": "E", "left": "W"}
 FURNITURE_WORDS = [
     (r"king\s+(?:size\s+)?bed|double\s+bed", "furniture_bed"), (r"queen\s+(?:size\s+)?bed", "furniture_bed_queen"),
@@ -44,7 +50,7 @@ FURNITURE_WORDS = [
     (r"\btv\b|television", "furniture_tv"), (r"book\s?shel(?:f|ves)|book\s?case", "furniture_bookshelf"),
     (r"console", "furniture_console"), (r"pouf|ottoman", "furniture_pouf"), (r"round\s+(?:dining\s+)?table", "furniture_dining_round"),
     (r"8[- ]seater|eight[- ]seater", "furniture_dining8"), (r"4[- ]seater|four[- ]seater", "furniture_dining4"),
-    (r"dining\s+table|table", "furniture_table"), (r"bar\s+stools?", "furniture_bar_stool"), (r"dining\s+chairs?|chairs?", "furniture_chair"),
+    (r"study\s+(?:table|desk)|desk|work\s?station|computer\s+table", "furniture_desk"), (r"dining\s+table|table", "furniture_table"), (r"bar\s+stools?", "furniture_bar_stool"), (r"dining\s+chairs?|chairs?", "furniture_chair"),
     (r"sideboard|crockery", "furniture_sideboard"), (r"bedside|night\s?stand", "furniture_bedside"),
     (r"sliding\s+wardrobe", "furniture_wardrobe_sliding"), (r"wardrobe|almirah|cupboard", "furniture_wardrobe3"),
     (r"dress(?:ing)?\s+table|dresser|vanity\s+table", "furniture_dresser"), (r"chest\s+of\s+drawers|drawers", "furniture_drawers"),
@@ -218,9 +224,16 @@ def _name_for(text, kind):
     return None
 
 
+SYNONYMS = [(r"\bwood(?:en)?\b|\bhardwood\b", " oak planks"), (r"\btiles?\b|\btiled\b", " vitrified tile"),
+            (r"\bstone\b", " kota stone"), (r"\bcement\b", " concrete")]
+
+
 def _match_catalog(text, items):
     """The catalog entry ([id, name]) whose name best matches the text."""
     best, score = None, 0
+    for pat, more in SYNONYMS:
+        if re.search(pat, text):
+            text += more
     for item in items or []:
         if not isinstance(item, (list, tuple)) or len(item) < 2:
             continue
@@ -260,7 +273,9 @@ def parse(text: str, plan, active_floor=1, selected=None, catalog=None):
         sel = selected or []
         if last_room and re.search(r"\b(it|its|this|there|that room)\b", clause) and not sel:
             sel = [last_room]
-        got = _parse_clause(clause, plan, active_floor, sel, catalog or {})
+        got = _plural(clause, plan, active_floor, catalog or {})
+        if got is None:
+            got = _parse_clause(clause, plan, active_floor, sel, catalog or {}) or _missing(clause, plan, active_floor, sel)
         actions.extend(got)
         for a in got:
             for k in ("room", "next_to"):
@@ -268,6 +283,80 @@ def parse(text: str, plan, active_floor=1, selected=None, catalog=None):
                     last_room = a[k]
                     break
     return actions
+
+
+FINISH_ACTIONS = {"paint_walls", "set_floor", "set_ceiling", "set_windows", "apply_style", "set_exterior"}
+PLURAL = r"\b(?:all|every|each|both)\b(?:\s+(?:of\s+)?the)?\s+"
+
+
+def _plural(t, plan, active_floor, catalog):
+    """A change to several things at once: "make all bedrooms bigger", "a wardrobe in every bedroom",
+    "make the doors wider", "remove all the furniture". None when the clause is about one thing."""
+    # every door / window in the house
+    m = re.search(r"\b(?:all\s+(?:the\s+)?|every\s+|each\s+|the\s+)?(doors|windows)\b", t)
+    if m and re.search(r"\b(wider|narrower|bigger|smaller|larger)\b", t) and not Rooms(plan, active_floor, []).find(t):
+        kind = m.group(1)[:-1]
+        L = length_m(t)
+        out = []
+        for e in plan.els:
+            if e.get("type") == kind and fl(e) == active_floor:
+                w = L or e["width"] / 20 * (1.3 if re.search(r"wider|bigger|larger", t) else 0.75)
+                w = min(max(w, 0.6), 2.4)
+                out.append({"do": "resize_element", "id": e["id"], "width_m": round(w, 2)})
+        return out or None
+    # all the furniture
+    if re.search(r"\b(remove|delete|clear|take out|get rid of)\b.*\b(all|every|whole|entire)\b.*\bfurniture\b|"
+                 r"\b(empty|clear)\b.*\b(all|every)\b.*\brooms?\b|\bremove (?:the )?furniture from (?:the )?(?:house|home|plan)\b", t):
+        return [{"do": "remove_furniture", "room": r["id"], "item": None} for r in plan.rooms(active_floor)
+                if any(True for _ in plan.furniture_in(r))] or None
+    if re.search(r"\b(furnish)\b.*\b(all|every|whole|entire|house|home)\b", t):
+        return [{"do": "furnish_room", "room": r["id"]} for r in plan.rooms(active_floor)]
+    # several rooms of one kind
+    targets = []
+    for pat, kind in KIND_WORDS:
+        if re.search(PLURAL + r"(?:\w+\s+)?(?:" + pat + r")s?\b", t) or re.search(r"\b(?:" + pat + r")s\b", t) and re.search(r"\ball\b|\bevery\b|\beach\b|\bboth\b", t):
+            targets += [r for r in plan.rooms() if r.get("kind") == kind or (kind == "bedroom" and r.get("kind") == "master_bedroom")]
+    if not targets:
+        return None
+    probe = _parse_clause(t, plan, active_floor, [], catalog)
+    if probe and all(a.get("do") in FINISH_ACTIONS for a in probe):
+        return probe                      # finishes already take a list of rooms
+    one = re.sub(PLURAL + r"(?:the\s+)?", "", t)
+    for pat, _ in KIND_WORDS:
+        one = re.sub(r"\b(?:" + pat + r")s\b", "this", one)
+        one = re.sub(r"\b(?:" + pat + r")\b", "this", one)
+    out = []
+    for r in {id(r): r for r in targets}.values():
+        got = _parse_clause(one, plan, fl(r), [r["id"]], catalog)
+        out += [a for a in got if a.get("do") not in ("add_room",) or a.get("next_to") == r["id"]]
+    return out or None
+
+
+def _missing(t, plan, active_floor, selected):
+    """When nothing could be done because a named room isn't in the plan, say so."""
+    if selected:
+        return []
+    for start, _end, r, kind in Rooms(plan, active_floor, []).find(t):
+        adding = re.search(r"\b(add|build|create|new|another|extra|want|need)\b", t)
+        # "add a bookshelf to the study": the study is where it goes, so it has to exist
+        target = re.search(r"\b(?:to|in|into|inside|for|from|of|on)\s+(?:the\s+|my\s+|our\s+)?$", t[:start])
+        if r is None and kind and (not adding or target):
+            return [{"do": "say", "text": f"there's no {KIND_NAME.get(kind, kind).lower()} in this plan"}]
+    for pat, why in UNSUPPORTED:
+        if re.search(pat, t):
+            return [{"do": "say", "text": why}]
+    return []
+
+
+UNSUPPORTED = [
+    (r"\b(ac|a\.c\.|air\s?con(?:ditioner|ditioning)?|split\s+ac)\b", "air conditioners aren't drawn on the plan yet; "
+     "the services layout (Tools) places the AC points"),
+    (r"\bfire\s?place\b", "there's no fireplace in the furniture catalogue yet"),
+    (r"\bsky\s?lights?\b", "skylights can't be added from here yet; add a window to the room instead"),
+    (r"\b(second|another|new|extra|upper|third)\s+(floor|storey|story|level)\b|\badd\s+(?:a\s+)?(floor|storey|story)\b",
+     "a new floor is added from the floor tabs above the plan, not from a request"),
+    (r"\blift\b|\belevator\b", "lifts can't be added from here yet"),
+]
 
 
 def _parse_clause(t, plan, active_floor, selected, catalog):
@@ -304,11 +393,16 @@ def _parse_clause(t, plan, active_floor, selected, catalog):
                 return [{"do": "move_furniture", "id": sel["id"], "room": target["id"]}]
 
     # --- outdoor spaces ----------------------------------------------------------------------------------
-    m = re.search(r"\b(balcon(?:y|ies)|patio|terrace|roof\s+garden|deck|sit-?\s?out|verandah?|porch|courtyard)\b", t)
+    m = re.search(r"\b(balcon(?:y|ies)|patio|terrace|roof\s+garden|deck|sit-?\s?out|verandah?|porch|courtyard|garden|lawn|"
+                  r"swimming\s+pool|pool)\b", t)
+    ft0, fm0 = _furniture_in(t)
+    if m and ((ft0 and fm0.start() < m.start()) or re.search(r"\b(doors?|windows?|paint|floor(?:ing)?|tiles?|curtains?)\b", t)):
+        m = None          # "plants on the balcony", "a door to the garden": the outdoor space is the target, not new
     if m and re.search(r"\b(add|build|create|put|give|attach|want|need|include|make|extend|have)\b", t) \
             and not re.search(r"\b(remove|delete|get rid of)\b", t):
         word = m.group(1)
-        kind = "balcony" if word.startswith("balcon") else "terrace" if word in ("terrace", "roof garden") else "deck" if word == "deck" else "patio"
+        kind = ("balcony" if word.startswith("balcon") else "terrace" if word in ("terrace", "roof garden")
+                else "deck" if word == "deck" or "pool" in word else "patio")
         host = next((h[2] for h in hits if h[2] is not None and h[3] not in OUTDOOR), None)
         if host is None:
             want_floor = fh or (max(fl(e) for e in plan.els) if kind in ("balcony", "terrace") and len({fl(e) for e in plan.els}) > 1 else 1)
@@ -407,6 +501,8 @@ def _parse_clause(t, plan, active_floor, selected, catalog):
     for pat, kind in KIND_WORDS:
         if re.search(r"\b(?:all|every|each|both)\b[\w\s]*?\b(?:" + pat + r")s?\b", t):
             plural += [r for r in plan.rooms() if r.get("kind") == kind or (kind == "bedroom" and r.get("kind") == "master_bedroom")]
+        elif re.search(r"\b(?:" + pat + r")s\b", t):          # "the bedrooms"
+            plural += [r for r in plan.rooms() if r.get("kind") == kind or (kind == "bedroom" and r.get("kind") == "master_bedroom")]
     if plural:
         targets = list({id(r): r for r in plural}.values())
     every = bool(re.search(r"\b(all|every|whole|entire|each)\b.*\b(rooms?|walls?|house|home|floors?)\b|\bthe\s+(house|home)\b", t))
@@ -429,9 +525,11 @@ def _parse_clause(t, plan, active_floor, selected, catalog):
     style = _match_catalog(t, catalog.get("styles"))
     if style and re.search(r"\bstyle\b|\blook\b|\bdesign\b|\btheme\b|\bmake (?:it|the house|everything)\b", t):
         return [{"do": "apply_style", "style": style[0], "label": style[1]}]
-    if re.search(r"\bceiling\b|chandelier|pendant|cove|coffered|false ceiling|fan\b|spotlights?|downlights?", t):
+    if re.search(r"\bceiling\b|chandelier|pendant|cove|coffered|false ceiling|fan\b|spotlights?|downlights?|\blights?\b|\blighting\b", t):
         cs = _match_catalog(t, catalog.get("ceilings"))
         lt = _match_catalog(t, catalog.get("lights"))
+        if lt is None and cs is None and re.search(r"\blights?\b|\blighting\b", t):
+            lt = next((c for c in catalog.get("lights") or [] if c[0] == "spots"), None)
         if cs is None and re.search(r"false\s+ceiling|designer\s+ceiling", t):
             cs = next((c for c in catalog.get("ceilings") or [] if c[0] == "cove"), None)
         if cs or lt:
@@ -478,6 +576,11 @@ def _parse_clause(t, plan, active_floor, selected, catalog):
         kind = next((k for pat, k in KIND_WORDS if re.search(r"\b(?:" + pat + r")\b", target)), None)
         if kind and kind != first.get("kind") or (kind and _name_for(target, kind)):
             return [{"do": "rename_room", "room": rid(first), "kind": kind, "name": _name_for(target, kind) or KIND_NAME.get(kind)}]
+    if re.search(r"\b(move|shift|relocate|put)\b", t) and side and first and not ft and len(rooms) <= 1:
+        from plan_actions import fl as _fl
+        nb = plan.across(first, side)
+        if nb:
+            return [{"do": "swap_rooms", "room": rid(first), "with": rid(max(nb, key=lambda q: q["width"] * q["height"]))}]
     if re.search(r"\b(remove|delete|demolish|get rid of)\b", t) and first and not ft:
         return [{"do": "remove_room", "room": rid(first)}]
     # --- room sizes ----------------------------------------------------------------------------------------
@@ -515,12 +618,12 @@ def _parse_clause(t, plan, active_floor, selected, catalog):
         if re.search(r"\b(move|push|shift)\b.*\bwall\b", t) and L:
             out = re.search(r"\b(out|outward|outwards|out by|further)\b", t)
             return [{"do": "resize_room", "room": rid(first), "side": side, "by_m": L, "grow": bool(out) or not re.search(r"\bin\b|\binward", t)}]
-        m = re.search(r"\b(add|build|create|make|need|want|put|include|give me)\b\s+(?:a|an|another|one more|a new|an extra|extra|new|a second|second)\s+(.+)$", t)
+    m = re.search(r"\b(add|build|create|make|need|want|put|include|give me)\b\s+(?:a|an|another|one more|a new|an extra|extra|new|a second|second)\s+(.+)$", t)
     if m:
         rest = m.group(2)
         kind = next((k for pat, k in KIND_WORDS if re.search(r"^(?:\w+\s+)?(?:" + pat + r")\b", rest)), None)
         if kind and kind not in OUTDOOR:
-            near = re.search(r"\b(?:next to|beside|off|near|adjacent to|adjoining|attached to|by|behind|in front of|opening (?:off|onto|from)|from)\b", t)
+            near = re.search(r"\b(?:next to|beside|off|near|adjacent to|adjoining|attached to|by|behind|in front of|opening (?:off|onto|from)|from|to|for|in|of|inside|within)\b", t)
             host = next((h[2] for h in hits if h[2] is not None and near and h[0] >= near.end()), None)
             if host is None:
                 f = fh or active_floor

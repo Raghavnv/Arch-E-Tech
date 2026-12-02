@@ -217,6 +217,26 @@ def _rooms(mask, wall_any, t=4.0):
             r = max(3, int(round(t * 8)))       # ~2 m beyond the walls, for balconies and terraces
             inside = cv2.dilate(hull, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
             roomish &= inside
+    # The convex hull still takes in a courtyard, the notch of an L or U and the paper beside a
+    # wing. A real room has structure close around it on all four sides: from inside, a look left,
+    # right, up or down meets a wall (or a door or window) just past the region's own edge. Paper in
+    # a courtyard or beside the building sees out on at least two sides. Only the building's own
+    # structure counts, not the border or the dimension lines around the drawing.
+    sb = ((blabels == big) & (struct > 0)) if hull is not None else struct > 0
+    reach = max(4, int(round(t * 3)))
+
+    def open_sides(sel, x, y, w, h):
+        H_, W_ = sb.shape
+        x0, y0 = max(0, x - reach), max(0, y - reach)
+        x1, y1 = min(W_, x + w + reach), min(H_, y + h + reach)
+        s_ = sb[y0:y1, x0:x1]
+        seen = (np.maximum.accumulate(s_, axis=1).astype(np.uint8)
+                + np.maximum.accumulate(s_[:, ::-1], axis=1)[:, ::-1]
+                + np.maximum.accumulate(s_, axis=0)
+                + np.maximum.accumulate(s_[::-1], axis=0)[::-1])
+        return float((seen[sel[y0:y1, x0:x1]] <= 2).mean())
+
+
     n, labels, stats, _ = cv2.connectedComponentsWithStats(roomish, connectivity=4)
     H, W = mask.shape
     out, outside = [], set()
@@ -229,6 +249,8 @@ def _rooms(mask, wall_any, t=4.0):
         # the title block and the dimension lines. A real room sits within the building's outline;
         # only a balcony or a terrace reaches past it, and a railing is not drawn as a wall.
         if hull is not None and float(hull[sel].mean()) < 0.5:
+            outside.add(i)
+        elif open_sides(sel, x, y, w, h) > 0.6:  # beside a wing or in a notch, open to the page
             outside.add(i)
         vals = mask[sel]
         counts = np.bincount(vals, minlength=len(CLASSES))

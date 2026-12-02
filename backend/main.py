@@ -271,6 +271,8 @@ class RoomFurnish(BaseModel):
     room_key: str
     style: str = "modern"
     prompt: str = ""
+    width_m: float | None = None     # the room's size, so the furniture is scaled and counted to fit
+    depth_m: float | None = None
 
 
 def _owned_project(project_id: int, db: Session, user: models.User) -> models.Project:
@@ -490,7 +492,8 @@ def render_furnished_room(project_id: int, req: RoomFurnish, db: Session = Depen
                                              models.RoomRender.room_key == req.room_key).first()
     if not row or not row.empty_image:
         raise HTTPException(status_code=400, detail="Make the empty room photo first.")
-    prompt = render_ai.furnish_prompt(req.style, row.kind, req.prompt, row.empty_source)
+    prompt = render_ai.furnish_prompt(req.style, row.kind, req.prompt, row.empty_source,
+                                       req.width_m, req.depth_m)
     row.furnished_image = _render_call(render_ai.generate, prompt, [row.empty_image])
     row.prompt = req.prompt      # row.style stays the house style the empty rooms were made in
     db.commit()

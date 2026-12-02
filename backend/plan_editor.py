@@ -255,8 +255,13 @@ Finishes (rooms: a list of ids, or "all")
   {"do":"apply_style","style":STYLE_ID}
   {"do":"set_exterior","paint":"#hex"?,"roof":"#hex"?,"roofStyle":"pitched|flat"?,"railing":"glass|metal|wood"?}
 Anything else, as a last resort, on one element: {"do":"raw","ops":[{"op":"update","id":ID,...}|{"op":"delete","id":ID}]}
+Tell the owner something (why a part can't be done): {"do":"say","text":"..."}
 
-Rules: do exactly what was asked, nothing more. "This"/"it" means the SELECTED item (or the room it is in).
+Rules: do exactly what was asked, nothing more, but do ALL of it: every part of the request gets an action.
+"All bedrooms" / "every room" / "the doors" -> one action per room or element. Rooms the list above has no kind for
+(gym, home theatre, bar, games room -> lounge; garage, car parking, store -> utility; staircase -> hallway; garden, lawn ->
+patio; swimming pool -> deck) are added with that kind and their own name. A piece that may not fit: pick the smaller
+variant (sofa2, wardrobe2, bed_queen, dining4). A named room that isn't in the plan: say so. "This"/"it" means the SELECTED item (or the room it is in).
 Several changes in one request -> several actions, in order. "Bigger" without a number: just grow=true.
 A balcony goes on an upper floor, off a bedroom or lounge; a patio on the ground floor off the living or dining room.
 If something can't be done (no such room, unclear), return no actions and say why in the summary."""
@@ -310,6 +315,27 @@ def catalog_text(catalog):
 
 
 CLIENT_OPS = {"paint_walls", "set_floor", "set_ceiling", "set_windows", "apply_style", "set_exterior"}
+
+
+# when a piece doesn't fit, these smaller ones of the same kind are tried, in order
+SMALLER = {
+    "furniture_sectional": ["furniture_sofa", "furniture_sofa2"], "furniture_sofa": ["furniture_sofa2"],
+    "furniture_bed": ["furniture_bed_queen", "furniture_bed_single"], "furniture_bed_queen": ["furniture_bed_single"],
+    "furniture_wardrobe3": ["furniture_wardrobe2", "furniture_wardrobe_sliding"], "furniture_wardrobe2": ["furniture_wardrobe_sliding"],
+    "furniture_dining8": ["furniture_table", "furniture_dining4", "furniture_dining_round"],
+    "furniture_table": ["furniture_dining4", "furniture_dining_round"], "furniture_dining4": ["furniture_dining_round"],
+    "furniture_tv_unit": ["furniture_tv"], "furniture_desk": ["furniture_kids_desk"], "furniture_bookshelf": ["furniture_storage_shelf"],
+    "furniture_fridge": ["furniture_fridge_single"], "furniture_sideboard": ["furniture_console"],
+}
+FAMILIES = [("sofa", "sectional", "loveseat"), ("bed",), ("wardrobe",), ("dining", "furniture_table"), ("tv",),
+            ("desk",), ("fridge",), ("bookshelf", "storage_shelf"), ("sideboard", "console", "crockery")]
+
+
+def _family(t: str):
+    for fam in FAMILIES:
+        if any(k in t for k in fam) and not t.endswith(("bedside", "bed_side")):
+            return fam[0]
+    return None
 
 
 def run(actions, elements, active_floor=1, selected=None):
@@ -446,16 +472,44 @@ def run(actions, elements, active_floor=1, selected=None):
                     t = "furniture_" + str(t).replace("furniture_", "") if "furniture_" + str(t).replace("furniture_", "") in pa.FURNITURE else None
                 if not t:
                     raise pa.ActionError(f"there's no '{a.get('item')}' in the furniture catalogue")
-                n = 0
+                n, swapped = 0, []
                 for _ in range(max(1, min(8, int(a.get("count") or 1)))):
                     try:
                         plan.place(r, t)
                         n += 1
-                    except pa.ActionError as e:
-                        if not n:
-                            raise
+                    except pa.ActionError:
+                        if n:
+                            break
+                        # no room for it as things stand: try a smaller piece of the same kind, then
+                        # take out the piece of the same family that is already there and put this in
+                        placed = None
+                        for alt in SMALLER.get(t, []):
+                            try:
+                                placed = plan.place(r, alt)
+                                t = alt
+                                break
+                            except pa.ActionError:
+                                pass
+                        if placed is None:
+                            fam = _family(t)
+                            old = [e for e in plan.furniture_in(r) if fam and _family(e["type"]) == fam]
+                            if not old:
+                                raise
+                            keep = list(plan.els)
+                            plan.remove(old)
+                            try:
+                                plan.place(r, t)
+                                swapped = old
+                            except pa.ActionError:
+                                plan.els = keep
+                                raise
+                        n += 1
                         break
-                done.append(f"added {'a ' + pa.FURNITURE[t][0].lower() if n == 1 else str(n) + ' × ' + pa.FURNITURE[t][0].lower()} to {plan.name(r)}")
+                what = 'a ' + pa.FURNITURE[t][0].lower() if n == 1 else str(n) + ' × ' + pa.FURNITURE[t][0].lower()
+                if swapped:
+                    done.append(f"replaced the {pa.FURNITURE.get(swapped[0]['type'], ('piece',))[0].lower()} in {plan.name(r)} with {what}")
+                else:
+                    done.append(f"added {what} to {plan.name(r)}")
             elif do == "remove_furniture":
                 r = room(a.get("room"))
                 t = a.get("item")
@@ -491,6 +545,8 @@ def run(actions, elements, active_floor=1, selected=None):
                     r_ = math.radians(e["angle"])
                     e["left"], e["top"] = cx - e["width"] / 2 * math.cos(r_), cy - e["width"] / 2 * math.sin(r_)
                 done.append(f"rotated it {float(a.get('by') or 90):.0f}°")
+            elif do == "say":
+                problems.append(str(a.get("text") or "")[:200])
             elif do == "raw":
                 new, n = apply_ops(plan.els, a.get("ops") or [])
                 if n:
@@ -560,7 +616,30 @@ def ask(instruction: str, elements: list[dict], selected: list[str], api_key: st
                 "summary": summary or ("I couldn't tell what to change. Try naming the room and the change, e.g. "
                                        "\"make the kitchen 1 m wider\", \"add a balcony to the master bedroom\", "
                                        "\"put a door between the study and the hallway\" or \"paint the living room sage\".")}
-    new, done, problems, client_ops = run(actions, elements, active_floor, selected)
+    import copy
+    new, done, problems, client_ops = run(copy.deepcopy(actions), copy.deepcopy(elements), active_floor, selected)
+    if not done and not client_ops and source == "ai":
+        # the AI's actions didn't take: ask once more with what went wrong, then try the built-in parser
+        retry = None
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "system", "content": ACTIONS_HELP}, {"role": "user", "content": user},
+                          {"role": "assistant", "content": json.dumps({"actions": actions})},
+                          {"role": "user", "content": "None of those worked: " + "; ".join(problems)[:800] +
+                           ". Answer again with actions that do what was asked in a way the plan allows (another "
+                           "room id, side or size, a smaller piece, or a different action)."}],
+                response_format={"type": "json_object"}, temperature=0.2, max_completion_tokens=3000, reasoning_effort="medium")
+            retry = json.loads(resp.choices[0].message.content or "{}").get("actions") or None
+        except Exception as e:
+            print(f"AI edit retry failed: {e}")
+        for alt, src in ((retry, "ai"), (edit_intents.parse(instruction, plan, active_floor, selected, catalog), "rules")):
+            if not alt:
+                continue
+            n2, d2, p2, c2 = run(copy.deepcopy(alt), copy.deepcopy(elements), active_floor, selected)
+            if d2 or c2:
+                new, done, problems, client_ops, source = n2, d2, p2, c2, src
+                break
     changed = len(done)
     return {"elements": new if changed else elements, "changed": changed + len(client_ops), "client_ops": client_ops,
             "summary": _sentence(done, problems, client_ops, summary, {e["id"]: e.get("name") or e.get("kind") for e in new if e.get("type") == "room"}),

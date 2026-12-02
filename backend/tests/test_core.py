@@ -164,6 +164,30 @@ class Editing(unittest.TestCase):
         r = self.run_edit("paint the living room sage")
         self.assertTrue(any(op.get("do") == "paint_walls" for op in r["client_ops"]))
 
+    def test_a_room_type_the_plan_does_not_have_yet(self):
+        r = self.run_edit("add a car parking")
+        self.assertTrue(r["changed"], r.get("problems"))
+        self.assertIn("Car Parking", [e.get("name") for e in r["elements"] if e.get("type") == "room"])
+
+    def test_every_room_of_a_kind(self):
+        beds = [e for e in demo() if e.get("type") == "room" and e.get("kind") in ("bedroom", "master_bedroom")]
+        r = self.run_edit("make all bedrooms bigger")
+        grown = [e for e in r["elements"] if e.get("type") == "room" and e["id"] in {b["id"] for b in beds}
+                 and e["width"] * e["height"] > next(b for b in beds if b["id"] == e["id"])["width"]
+                 * next(b for b in beds if b["id"] == e["id"])["height"]]
+        self.assertGreaterEqual(len(grown), 2, r["summary"])
+
+    def test_furniture_goes_where_it_is_asked(self):
+        r = self.run_edit("add plants to the balcony")       # furniture for the balcony, not a new balcony
+        self.assertEqual(sum(e.get("kind") == "balcony" for e in r["elements"] if e.get("type") == "room"),
+                         sum(e.get("kind") == "balcony" for e in demo() if e.get("type") == "room"))
+        r = self.run_edit("add a study table in bedroom 2")
+        self.assertIn("desk", r["summary"])
+
+    def test_a_missing_room_is_named(self):
+        r = self.run_edit("add a bookshelf to the study")
+        self.assertIn("no study", r["summary"])
+
 
 class VastuAndOptions(unittest.TestCase):
     def test_vastu_score_range(self):

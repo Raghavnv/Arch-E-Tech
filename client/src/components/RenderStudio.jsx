@@ -256,7 +256,7 @@ export default function RenderStudio() {
     });
 
   const furnish = (r) => run(r, 'furnished', `Furnishing the ${r.name.toLowerCase()}…`,
-    () => call(`/api/projects/${projectId}/renders/furnish`, { room_key: r.key, style, prompt: prompts[r.key] || '' }));
+    () => call(`/api/projects/${projectId}/renders/furnish`, { room_key: r.key, style, prompt: prompts[r.key] || '', width_m: r.width_m, depth_m: r.depth_m }));
 
   const makeAllEmpty = async () => {
     // one at a time: there is one off-screen 3D view

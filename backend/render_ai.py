@@ -113,26 +113,104 @@ SHELL = {
     "deck": "an empty timber deck beside the house, opening onto the garden",
 }
 
-# what goes in when it is furnished (the user's own words come on top of this)
+# what goes in when it is furnished (the user's own words come on top of this), by room size:
+# "small" under ~9 m2, "large" over ~20 m2. Each list covers every zone of the room once, so nothing
+# is left bare and nothing is doubled up.
 FURNISH = {
-    "living": "a sofa and armchairs around a coffee table on a rug, a TV or media wall, side tables, floor lamp, "
-              "curtains, wall art, plants",
-    "lounge": "a comfortable sectional sofa, coffee table, rug, bookshelf, reading lamp, plants",
-    "dining": "a dining table with chairs, a pendant light above it, a sideboard, wall art",
-    "kitchen": "complete fitted kitchen cabinets with stone countertops, sink, hob and oven, refrigerator, "
-               "backsplash tiles, an island or breakfast counter with stools, pendant lights",
-    "master_bedroom": "a king-size bed with headboard and layered bedding, two bedside tables with lamps, a wardrobe, "
-                      "an armchair, rug, curtains, wall art",
-    "bedroom": "a double bed with bedding, a bedside table with lamp, a wardrobe, a study desk and chair, rug, curtains",
-    "bathroom": "a vanity with basin and mirror, toilet, glass shower enclosure, towels, small plant, bath accessories",
-    "study": "a desk with an office chair, bookshelves, a desk lamp, an armchair, rug",
-    "utility": "a washing machine and dryer, storage cabinets, a utility sink, shelves",
-    "closet": "floor-to-ceiling wardrobes with open hanging rails and shelves, a full-length mirror, a pouf, soft lighting",
-    "balcony": "two outdoor lounge chairs and a small side table, potted plants along the railing, a string of warm lights",
-    "patio": "an outdoor dining table with chairs, a lounge sofa with cushions, potted plants, a parasol",
-    "terrace": "outdoor lounge seating, a swing, potted plants and planters along the edge, string lights",
-    "deck": "deck chairs, a low outdoor table, planters and a parasol",
+    "living": {
+        "small": "a compact two-seat sofa against the main wall, one armchair, a small coffee table on a rug, "
+                 "a slim TV unit on the opposite wall, a floor lamp in one corner, a plant in another, curtains",
+        "medium": "a three-seat sofa facing a TV or media wall, an armchair, a coffee table on a rug, a side table "
+                  "with a lamp, a console or bookshelf on the remaining wall, a plant in a corner, curtains, wall art",
+        "large": "a sectional sofa and two armchairs grouped around a coffee table on a large rug, a media wall "
+                 "opposite, side tables with lamps, a reading chair by the window, a sideboard or bookshelf on the "
+                 "free wall, plants in the corners, curtains, wall art",
+    },
+    "lounge": {
+        "small": "a loveseat, a small coffee table on a rug, a wall shelf, a reading lamp, a plant",
+        "medium": "a comfortable sofa, a coffee table on a rug, a bookshelf, a reading lamp, a plant",
+        "large": "a sectional sofa, coffee table on a rug, a bookshelf wall, a reading corner with an armchair "
+                 "and lamp, plants",
+    },
+    "dining": {
+        "small": "a round four-seat dining table with chairs, a pendant light above it, a slim wall shelf",
+        "medium": "a six-seat dining table with chairs, a pendant light centred above it, a sideboard on one "
+                  "wall, wall art, a plant in a corner",
+        "large": "an eight-seat dining table with chairs, a statement pendant above it, a sideboard and a crockery "
+                 "cabinet on the free walls, wall art, plants in the corners",
+    },
+    "kitchen": {
+        "small": "fitted base and wall cabinets along the walls with stone countertops, sink under the window, hob "
+                 "with a chimney hood, built-in oven, a tall refrigerator unit, backsplash tiles",
+        "medium": "fitted base and wall cabinets with stone countertops, sink under the window, hob with a hood, "
+                  "oven, refrigerator in a tall unit, backsplash tiles, a breakfast counter with two stools",
+        "large": "fitted base and wall cabinets with stone countertops, sink under the window, hob with a hood, "
+                 "oven and microwave stack, refrigerator in a tall unit, backsplash tiles, a central island with "
+                 "stools and pendant lights",
+    },
+    "master_bedroom": {
+        "small": "a queen bed with headboard against the main wall, two slim bedside tables with lamps, a sliding "
+                 "wardrobe on the side wall, curtains, one piece of wall art",
+        "medium": "a king-size bed with headboard and layered bedding centred on the main wall, two bedside tables "
+                  "with lamps, a wardrobe on the side wall, a dresser with mirror, a rug under the bed, curtains, wall art",
+        "large": "a king-size bed with headboard and layered bedding, two bedside tables with lamps, a full "
+                 "wardrobe wall, a dresser with mirror, an armchair and side table by the window, a rug, curtains, "
+                 "wall art, a plant",
+    },
+    "bedroom": {
+        "small": "a single or small double bed against the wall, one bedside table with lamp, a slim wardrobe, "
+                 "a wall shelf, curtains",
+        "medium": "a double bed with bedding, a bedside table with lamp, a wardrobe, a study desk and chair by the "
+                  "window, a rug, curtains",
+        "large": "a queen bed with bedding, two bedside tables with lamps, a wardrobe, a study desk and chair by "
+                 "the window, an armchair in a corner, a rug, curtains, wall art",
+    },
+    "bathroom": {
+        "small": "a wall-hung vanity with basin and mirror, a wall-hung toilet, a glass shower partition, towels",
+        "medium": "a vanity with basin and mirror, toilet, a glass shower enclosure, towel rail with towels, "
+                  "a small plant, bath accessories",
+        "large": "a double vanity with mirrors, toilet, a walk-in glass shower, a freestanding bathtub, towel rail, "
+                 "a plant, bath accessories",
+    },
+    "study": {
+        "small": "a desk with an office chair under the window, wall shelves above it, a desk lamp",
+        "medium": "a desk with an office chair, a bookshelf on the side wall, a desk lamp, an armchair in a corner, rug",
+        "large": "a large desk with an office chair, a full bookshelf wall, a reading armchair with a floor lamp, "
+                 "a rug, a plant",
+    },
+    "utility": {"any": "a washing machine and dryer, storage cabinets, a utility sink, shelves"},
+    "closet": {"any": "wardrobes with open hanging rails and shelves along the walls, a full-length mirror, "
+                      "a pouf, soft lighting"},
+    "balcony": {"any": "two outdoor chairs and a small side table, potted plants along the railing, warm string lights"},
+    "patio": {"any": "an outdoor dining table with chairs, a lounge sofa with cushions, potted plants, a parasol"},
+    "terrace": {"any": "outdoor lounge seating, a swing, planters along the edge, string lights"},
+    "deck": {"any": "deck chairs, a low outdoor table, planters and a parasol"},
 }
+
+# what keeps a furnished room believable: every part used, nothing crammed in
+BALANCE = ("Furnish the whole room: consider every wall, every corner, the window area and the middle of the floor, "
+           "and give each a fitting piece so no part looks forgotten or bare. Keep it balanced, not full: one piece "
+           "of each kind unless stated, clear walkways from the door to the window and around the bed or table, "
+           "roughly half the floor left open, no furniture blocking doors or windows, no clutter.")
+
+
+def _kind_name(kind: str) -> str:
+    return {"living": "living room", "dining": "dining room", "lounge": "family lounge",
+            "utility": "utility room", "closet": "walk-in closet"}.get(kind, kind.replace("_", " "))
+
+
+def _size_band(width_m: float | None, depth_m: float | None) -> str:
+    if not (width_m and depth_m):
+        return "medium"
+    area = width_m * depth_m
+    return "small" if area < 9 else "large" if area > 20 else "medium"
+
+
+def furniture_for(kind: str, width_m: float | None = None, depth_m: float | None = None) -> str:
+    sets = FURNISH.get(kind)
+    if not sets:
+        return "suitable furniture for its use"
+    return sets.get("any") or sets[_size_band(width_m, depth_m)]
 
 
 def _house_identity(project_id: int, style: str) -> str:
@@ -162,7 +240,8 @@ def empty_prompt(project_id: int, style: str, kind: str, width_m=None, depth_m=N
             f"room, photorealistic, sharp, natural colours.")
 
 
-def furnish_prompt(style: str, kind: str, user_prompt: str | None, source: str | None = None) -> str:
+def furnish_prompt(style: str, kind: str, user_prompt: str | None, source: str | None = None,
+                   width_m: float | None = None, depth_m: float | None = None) -> str:
     """How to furnish from the room's base picture.
 
     source "model": the base is a plain 3D render of the actual room, captured from the house model;
@@ -171,25 +250,32 @@ def furnish_prompt(style: str, kind: str, user_prompt: str | None, source: str |
     keep each piece where it is and make it real.
     Otherwise the base is a photo (generated or the owner's own) and only furniture is added."""
     st = STYLES.get(style, STYLES["modern"])
-    extra = f" The owner wants: {user_prompt.strip()}." if user_prompt and user_prompt.strip() else ""
+    extra = (f" The owner wants: {user_prompt.strip()}. Follow this first; where it names furniture, use it in place "
+             f"of the matching usual piece.") if user_prompt and user_prompt.strip() else ""
+    items = furniture_for(kind, width_m, depth_m)
+    size = _size_phrase(width_m, depth_m).lstrip(", ")
+    size = f" The room is {size}, so scale the furniture to fit it." if size else ""
     finish = ("Realistic scale, realistic materials, soft natural daylight from the windows, photorealistic interior "
               "design photograph.")
     if source == "model":
-        return (f"The reference image is a plain 3D model render of an empty {kind.replace('_', ' ')} in a real house. "
+        return (f"The reference image is a plain 3D model render of an empty {_kind_name(kind)} in a real house. "
                 f"Turn it into a photorealistic photograph of the same room, furnished. Keep the camera position and "
                 f"angle, and keep every wall, door opening and window exactly where it is in the reference, with the "
                 f"same proportions. Keep any wall colour, wood panelling, false ceiling design and light fittings that "
                 f"the render shows (made real); otherwise give the walls, floor and ceiling real finishes in {st['shell']}. Add "
-                f"{FURNISH.get(kind, 'suitable furniture')}, styled as {st['furnish']}.{extra} {finish}")
+                f"{items}, styled as {st['furnish']}.{size} {BALANCE}{extra} {finish}")
     if source == "model_furnished":
-        return (f"The reference image is a 3D model render of a {kind.replace('_', ' ')} in a real house, with the "
+        return (f"The reference image is a 3D model render of a {_kind_name(kind)} in a real house, with the "
                 f"owner's furniture shown as simple shapes. Turn it into a photorealistic photograph of the same room: "
                 f"keep the camera position and angle, every wall, door and window, and keep each piece of furniture in "
                 f"exactly the same place, size and type, but make it real, detailed furniture styled as {st['furnish']}, "
-                f"with {st['shell']}; keep the wall colours, panelling, ceiling design and light fittings shown. Add only small decor (cushions, lamps, plants, art).{extra} {finish}")
-    return (f"Furnish the room in the reference photo. Keep the room exactly the same: the same walls, floor, "
-            f"ceiling, windows, doors, camera angle and lighting; only add furniture and decor. Add "
-            f"{FURNISH.get(kind, 'suitable furniture')}, styled as {st['furnish']}.{extra} Realistic scale, "
+                f"with {st['shell']}; keep the wall colours, panelling, ceiling design and light fittings shown. Then look at "
+                f"the parts of the room the owner left bare (empty walls, corners, the window area) and fill only those "
+                f"with pieces from this list that are not already there: {items}. Add small decor (cushions, lamps, "
+                f"plants, art).{size} {BALANCE}{extra} {finish}")
+    return (f"The reference photo shows an empty room; the result must show it furnished. Keep the room exactly the "
+            f"same: the same walls, floor, ceiling, windows, doors, camera angle and lighting; add furniture and "
+            f"decor. Add {items}, styled as {st['furnish']}.{size} {BALANCE}{extra} Realistic scale, "
             f"realistic materials, soft natural shadows, photorealistic interior design photograph.")
 
 
