@@ -928,23 +928,31 @@ async def generate_floor_plan(payload: AIPrompt):
     """A house from a prompt, then the patio, balconies and terrace the owner asked for."""
     import random
     import plan_actions
-    res = await _generate_floor_plan(payload)
-    # a hallway that only leads to one or two rooms is folded into a room beside it
-    if isinstance(res, dict) and res.get("elements"):
-        import corridor_check
-        try:
-            res["elements"], _ = corridor_check.tidy(res["elements"])
-        except Exception as e:                       # the plan as generated is still usable
-            print(f"Corridor tidy failed: {e}")
     wants = multi_floor.wants_outdoor(payload.prompt, payload.outdoor)
-    if isinstance(res, dict) and res.get("elements") and any(wants.values()):
+    # a spread-out house can wrap its wings right round the living room; if the patio, balcony or
+    # terrace asked for then has no outside wall to go on, the house is drawn again (a few times)
+    for attempt in range(3):
+        res = await _generate_floor_plan(payload)
+        # a hallway that only leads to one or two rooms is folded into a room beside it
+        if isinstance(res, dict) and res.get("elements"):
+            import corridor_check
+            try:
+                res["elements"], _ = corridor_check.tidy(res["elements"])
+            except Exception as e:                       # the plan as generated is still usable
+                print(f"Corridor tidy failed: {e}")
+        if not (isinstance(res, dict) and res.get("elements") and any(wants.values())):
+            break
         try:
             els, notes = plan_actions.add_outdoor_spaces(res["elements"], wants, random.Random(), payload.prompt)
-            res["elements"] = els
-            if notes:
-                res["notes"] = (res.get("notes") or []) + notes
-        except Exception as e:                       # the house itself is still good
+        except Exception as e:                           # the house itself is still good
             print(f"Outdoor spaces failed: {e}")
+            break
+        if attempt < 2 and any("no free outside wall" in n for n in notes):
+            continue
+        res["elements"] = els
+        if notes:
+            res["notes"] = (res.get("notes") or []) + notes
+        break
     if isinstance(res, dict) and res.get("elements") and payload.basement:
         import basement
         try:

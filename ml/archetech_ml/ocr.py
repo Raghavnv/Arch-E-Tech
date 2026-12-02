@@ -15,21 +15,25 @@ import numpy as np
 
 # order matters: the first match wins ("MASTER BED" is a master bedroom, "KITCHEN/DINING" a kitchen)
 KIND_WORDS = [
-    ("master_bedroom", r"\bmaster\b|\bm\.?\s*bed|\bm\.?\s*b\.?r\b|\bmbr\b"),
-    ("bedroom", r"\bbed|\bb\.?r\b|\bkids?\b|\bguest\b|\bchild"),
-    ("kitchen", r"\bkit|\bkitchen|\bpantry"),
-    ("bathroom", r"\btoi|\btoilet|\bbath|\bw\.?c\b|\bpowder|\bwash\s*room|\bshower|\bensuite"),
-    ("living", r"\bliv|\bdrawing|\blounge|\bfamily|\bhall\b|\bsitting"),
-    ("dining", r"\bdin(?:ing)?\b"),
-    ("closet", r"\bcloset|\bwardrobe|\bwalk\s*-?\s*in\b|\bdress"),
-    ("parking", r"\bgarage|\bparking|\bcar\s*(?:park|porch|port)"),
-    ("patio", r"\bpatio|\bcourt\s*yard"),
-    ("terrace", r"\bterrace"),
+    # bathrooms first, so "MASTER BATH", "GUEST WC" and "EN-SUITE" are never read as bedrooms
+    ("bathroom", r"\btoi|\btoilet|\bbath|\bw\s*[./]?\s*c\b|\bwc\b|\bpowder|\bwash\s*room|\bshower|\ben\s*-?\s*suite|"
+                 r"\blav(?:atory|\.)?\b|\brest\s*room|\bt\s*&\s*b\b|\bt\.?\s*/\s*b\b|\bdress\s*/\s*toi|\bjack\s*and\s*jill"),
+    ("closet", r"\bcloset|\bwardrobe|\bwalk\s*-?\s*in\b|\bw\.?\s*i\.?\s*c\b|\bdress(?:ing)?\b|\brobe\b"),
+    ("master_bedroom", r"\bmaster\b|\bm\.?\s*bed|\bm\.?\s*b\.?\s*r\b|\bmbr\b|\bprimary\s*(?:bed|suite|room)|\bowner'?s?\s*(?:bed|suite)|\bparents?'?\s*(?:bed|room)"),
+    ("bedroom", r"\bbed|\bb\.?\s*r\b|\bbdrm|\bkids?\b|\bguest\s*(?:room|bed|suite)|\bguest\b|\bchild|\bnursery|\bdorm|\bsleep"),
+    ("kitchen", r"\bkit|\bkitchen|\bpantry|\bcook|\bgalley|\bscullery"),
+    ("living", r"\bliv|\blvg\b|\bdrawing|\bdrg\b|\blounge|\bfamily|\bhall\b|\bsitting|\bgreat\s*room|\bden\b|"
+               r"\brec(?:reation)?\s*room|\bmedia\s*room|\btv\s*(?:room|lounge)|\bliving|\bsalon|\breception|\bgathering"),
+    ("dining", r"\bdin(?:ing)?\b|\bdng\b|\bbreakfast|\bnook\b|\beating"),
+    ("parking", r"\bgarage|\bparking|\bcar\s*(?:park|porch|port|shed)|\bcarport"),
+    ("patio", r"\bpatio|\bcourt\s*yard|\blawn\b|\bgarden"),
+    ("terrace", r"\bterrace|\broof\s*(?:top|deck|garden)"),
     ("deck", r"\bdeck"),
-    ("balcony", r"\bbalc|\bsit\s*out|\bverandah?|\bporch"),
-    ("study", r"\bstudy|\boffice|\blibrary|\bpooja|\bpuja|\bprayer"),
-    ("utility", r"\butility|\blaundry|\bstore|\bstorage|\bwash\b"),
-    ("hallway", r"\bpassage|\bcorridor|\blobby|\bfoyer|\bentr|\bstair|\bup\b|\bdn\b"),
+    ("balcony", r"\bbalc|\bsit\s*-?\s*out|\bverand(?:a|ah)|\bporch|\bloggia|\bportico|\botla\b"),
+    ("study", r"\bstudy|\boffice|\blibrary|\bpooja|\bpuja|\bprayer|\bmandir|\bwork\s*(?:room|space)|\bstudio\b|\bhome\s*office|\bden\s*/\s*study"),
+    ("utility", r"\butility|\blaundry|\bstore|\bstorage|\bwash\b|\bwash\s*area|\bmud\s*room|\bboiler|\bplant\s*room|\bpump|"
+                r"\bservice|\bdry(?:ing)?\s*(?:area|yard)|\bstr\.?\b|\bshed\b"),
+    ("hallway", r"\bpassage|\bcorridor|\blobby|\bfoyer|\bentr|\bvestibule|\blanding|\bstair|\bhallway|\bgallery|\bup\b|\bdn\b"),
 ]
 NAMES = {"master_bedroom": "Master Bedroom", "bedroom": "Bedroom", "kitchen": "Kitchen", "bathroom": "Bathroom",
          "dining": "Dining Room", "living": "Living Room", "balcony": "Balcony", "study": "Study",

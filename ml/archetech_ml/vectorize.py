@@ -333,6 +333,68 @@ def _scale_from_text(rooms, texts_by_room, fallback=None):
     return est
 
 
+def _largest_rect(sel):
+    """Biggest axis-aligned rectangle of True cells in a 2-D bool array: (x, y, w, h), or None."""
+    H, W = sel.shape
+    heights = np.zeros(W, dtype=np.int32)
+    best, out = 0, None
+    for y in range(H):
+        heights = np.where(sel[y], heights + 1, 0)
+        stack = []                                   # increasing heights: (start x, height)
+        for x in range(W + 1):
+            h = int(heights[x]) if x < W else 0
+            start = x
+            while stack and stack[-1][1] >= h:
+                sx, sh = stack.pop()
+                if sh * (x - sx) > best:
+                    best, out = sh * (x - sx), (sx, y - sh + 1, x - sx, sh)
+                start = sx
+            stack.append((start, h))
+    return out
+
+
+def _fit_rects(rooms, labels, texts_by_room, px_per_m):
+    """Each room as rectangles that lie inside its own floor, never past it: the biggest rectangle in
+    the region, then (for an L- or T-shaped region) the biggest of what is left while it is a usable
+    space, up to three. A second piece with a name written in it becomes that room; an unnamed long,
+    thin piece is a hallway, otherwise more of the same room."""
+    out = []
+    for kind, x, y, w, h, area, comp in rooms:
+        crop = labels[y:y + h, x:x + w] == comp
+        f = 2 if max(w, h) > 240 else 1                 # work on a half-size copy of big regions
+        sel = crop[::f, ::f].copy()
+        texts = [t for t in texts_by_room.get(comp, []) if "sx" in t]
+        pieces = []
+        for n in range(3):
+            r = _largest_rect(sel)
+            if r is None:
+                break
+            rx, ry, rw, rh = (v * f for v in r)
+            if n and (rw * rh < 2.5 * px_per_m ** 2 or min(rw, rh) < 1.0 * px_per_m):
+                break
+            pieces.append((x + rx, y + ry, rw, rh))
+            sel[r[1]:r[1] + r[3], r[0]:r[0] + r[2]] = False
+            if sel.sum() * f * f < 0.15 * area:
+                break
+        if not pieces:
+            continue
+        for i, (px, py, pw, ph) in enumerate(pieces):
+            key = comp if i == 0 else f"{comp}:p{i}"
+            inside = [t for t in texts if px <= t["sx"] <= px + pw and py <= t["sy"] <= py + ph]
+            if i == 0:
+                # the main piece takes the names written inside it; a name in a scrap too small to be a
+                # room (a store's label beside the lounge) doesn't rename the lounge
+                if not inside and len(pieces) == 1:
+                    inside = texts
+                texts_by_room[key] = inside
+                out.append((kind, px, py, pw, ph, pw * ph, key))
+            else:
+                texts_by_room[key] = inside
+                thin = max(pw, ph) / max(1, min(pw, ph)) > 2.2
+                out.append(("other_room" if (thin and not inside) else kind, px, py, pw, ph, pw * ph, key))
+    return out
+
+
 def _untangle(rooms):
     """Rooms are drawn as boxes round their floor area, so an L-shaped room's box runs over its
     neighbours. The squarest rooms keep their boxes; each other room is cut back to the biggest part of
@@ -441,7 +503,7 @@ def vectorize(mask: np.ndarray, px_per_m: float | None = None, wall_m: float = W
         return {"id": _id(kind), "type": kind, "left": ux(x0), "top": uy(y0), "width": max(1, uy(y1) - uy(y0)),
                 "height": thick, "angle": 90, **extra}
 
-    rooms = _split_open(_untangle(rooms), texts_by_room, px_per_m)
+    rooms = _split_open(_fit_rects(rooms, room_labels, texts_by_room, px_per_m), texts_by_room, px_per_m)
     # room types: a readable name inside the room wins; otherwise the model's majority class
     typed = []
     for r in rooms:

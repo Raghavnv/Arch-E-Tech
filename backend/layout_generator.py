@@ -511,14 +511,42 @@ def _to_rooms(boxes):
         for room, x, y, w, h in boxes]
 
 
-def _score(boxes, target_m2, filled, perim, bbox_area):
-    """Lower is better: near the asked-for area, little hallway, a calm outline, well-shaped rooms."""
+# How the house sits on the ground. Each request draws one: mostly spread out, with wings reaching out
+# from the living spaces (bedrooms well apart, light on three sides of most rooms), sometimes a tighter
+# block. The outline targets are drawn afresh inside each style, so no two houses aim at the same shape.
+MASSINGS = {
+    #            weight  outline / square   share of the bounding box built on
+    "wings":     (0.45, (1.32, 1.75), (0.45, 0.72)),
+    "rambling":  (0.20, (1.55, 2.05), (0.38, 0.62)),
+    "L-or-T":    (0.20, (1.18, 1.45), (0.58, 0.82)),
+    "compact":   (0.15, (0.95, 1.15), (0.72, 1.00)),
+}
+
+
+def pick_massing(rng):
+    name = rng.choices(list(MASSINGS), [m[0] for m in MASSINGS.values()])[0]
+    _, (p0, p1), (f0, f1) = MASSINGS[name]
+    # a narrow band inside the style's range, placed at random: hundreds of distinct targets
+    pc, pw = rng.uniform(p0, p1), rng.uniform(0.08, 0.2)
+    fc, fw = rng.uniform(f0, f1), rng.uniform(0.08, 0.18)
+    return {"name": name, "perim": (pc - pw / 2, pc + pw / 2), "fill": (fc - fw / 2, fc + fw / 2)}
+
+
+def _score(boxes, target_m2, filled, perim, bbox_area, massing=None):
+    """Lower is better: near the asked-for area, little hallway, the outline the massing asks for,
+    well-shaped rooms."""
     total = filled * 0.25
     hall = sum(b[3] * b[4] for b in boxes if b[0].kind == "hallway") * 0.25
     score = 8 * abs(total / target_m2 - 1)
     score += 6 * max(0.0, hall / total - 0.06)
-    score += 6 * max(0.0, perim / (4 * math.sqrt(filled)) - 1.1)       # 1.0 is a square
-    score += 3 * max(0.0, 0.7 - filled / bbox_area)
+    ratio, fill = perim / (4 * math.sqrt(filled)), filled / bbox_area     # 1.0 is a square
+    if massing:
+        (p0, p1), (f0, f1) = massing["perim"], massing["fill"]
+        score += 6 * max(0.0, ratio - p1) + 5 * max(0.0, p0 - ratio)
+        score += 4 * max(0.0, fill - f1) + 4 * max(0.0, f0 - fill)
+    else:
+        score += 6 * max(0.0, ratio - 1.1)
+        score += 3 * max(0.0, 0.7 - fill)
     for b in boxes:
         room, _, _, w, h = b
         if room.kind not in ("hallway", "bathroom", "utility", "closet"):
@@ -781,6 +809,8 @@ def generate(program, rng: random.Random | None = None, open_kitchen: bool | Non
     target = sum(r.area for r in program)
     start = time.time()
     good = []
+    # a plot asks for a fitted block; a free brief gets a massing of its own
+    massing = None if site else pick_massing(rng)
     for _ in range(max_tries):
         if len(good) >= want or time.time() - start > budget_s:
             break
@@ -836,7 +866,7 @@ def generate(program, rng: random.Random | None = None, open_kitchen: bool | Non
             continue
         if site and lay.entrance_side_used != site.road:
             continue                    # the front door must face the road
-        good.append((_score(boxes, target, filled, perim, bbox_area) + site_cost, lay))
+        good.append((_score(boxes, target, filled, perim, bbox_area, massing) + site_cost, lay))
     if not good:
         return None
     good.sort(key=lambda g: g[0])
