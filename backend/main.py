@@ -940,6 +940,11 @@ async def generate_floor_plan(payload: AIPrompt):
                 res["elements"], _ = corridor_check.tidy(res["elements"])
             except Exception as e:                       # the plan as generated is still usable
                 print(f"Corridor tidy failed: {e}")
+        # a plan with a room nobody can get into is drawn again
+        if attempt < 2 and isinstance(res, dict) and res.get("elements"):
+            import plan_audit
+            if any("no way into" in p for p in plan_audit.audit(res["elements"])):
+                continue
         if not (isinstance(res, dict) and res.get("elements") and any(wants.values())):
             break
         try:
@@ -964,9 +969,30 @@ async def generate_floor_plan(payload: AIPrompt):
             res["notes"] = (res.get("notes") or []) + notes
         except ValueError as e:
             res["notes"] = (res.get("notes") or []) + [f"No basement: {e}"]
-    # last: nothing left standing in a doorway
+    # furnished afresh from the varied sets (each room a different arrangement), then nothing left
+    # standing in a doorway
     if isinstance(res, dict) and res.get("elements"):
         import plan_audit
+        try:
+            plan = plan_actions.Plan(res["elements"])
+            # living rooms, bedrooms, dining, study and outdoors afresh; the fitted kitchen, bathrooms,
+            # utility and closets the generator laid out stay as they are
+            plan.furnish_all(refurnish=True, keep=("kitchen", "bathroom", "utility", "closet"))
+            # every bathroom has a WC and a basin, whatever else the generator gave it
+            for r in [r for r in plan.rooms() if r.get("kind") == "bathroom"]:
+                have = {e["type"] for e in plan.furniture_in(r)}
+                for need, options in (("furniture_wc", ("furniture_wc",)),
+                                      ("furniture_basin", ("furniture_vanity", "furniture_basin"))):
+                    if not have & set(options):
+                        for t, w in ((need, None), (need, 0.4 if need == "furniture_basin" else None)):
+                            try:
+                                plan.place(r, t, w_m=w)
+                                break
+                            except plan_actions.ActionError:
+                                continue
+            res["elements"] = plan.els
+        except Exception as e:                       # the generator's own furniture stays
+            print(f"Refurnishing failed: {e}")
         res["elements"], _ = plan_audit.clear_doorways(res["elements"])
     return res
 

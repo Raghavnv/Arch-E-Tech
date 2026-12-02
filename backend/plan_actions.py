@@ -111,14 +111,97 @@ DEFAULT_SET = {
 }
 
 
+# Ways to furnish each kind of room: one is drawn at random among those the room is big enough for
+# (minimum m2, pieces in the order they are placed), so two bedrooms or two living rooms seldom match.
+RECIPES = {
+    "living": [
+        (0, ["furniture_sofa", "furniture_tv_unit", "furniture_coffee_table", "furniture_armchair"]),
+        (14, ["furniture_sectional", "furniture_tv_unit", "furniture_coffee_table", "furniture_rug"]),
+        (12, ["furniture_sofa", "furniture_armchair", "furniture_armchair", "furniture_coffee_table", "furniture_tv_unit"]),
+        (16, ["furniture_sofa", "furniture_sofa2", "furniture_coffee_table", "furniture_tv_unit", "furniture_rug"]),
+        (0, ["furniture_diwan", "furniture_sofa2", "furniture_pouf", "furniture_tv_unit"]),
+        (13, ["furniture_sofa", "furniture_recliner", "furniture_side_table", "furniture_coffee_table", "furniture_tv_unit"]),
+    ],
+    "lounge": [
+        (0, ["furniture_sofa2", "furniture_tv_unit", "furniture_armchair"]),
+        (10, ["furniture_sofa", "furniture_coffee_table", "furniture_tv_unit", "furniture_rug"]),
+        (0, ["furniture_diwan", "furniture_bookshelf", "furniture_pouf"]),
+        (9, ["furniture_recliner", "furniture_recliner", "furniture_side_table", "furniture_tv_unit"]),
+    ],
+    "dining": [
+        (0, ["furniture_table", "furniture_sideboard"]),
+        (0, ["furniture_dining_round", "furniture_crockery_tall"]),
+        (0, ["furniture_dining4", "furniture_console"]),
+        (16, ["furniture_dining8", "furniture_sideboard", "furniture_crockery_tall"]),
+    ],
+    "kitchen": [
+        (0, ["furniture_kitchen", "furniture_fridge"]),
+        (9, ["furniture_kitchen", "furniture_fridge", "furniture_tall_unit"]),
+        (12, ["furniture_kitchen", "furniture_fridge", "furniture_island", "furniture_bar_stool", "furniture_bar_stool"]),
+        (10, ["furniture_kitchen", "furniture_fridge", "furniture_oven_tower", "furniture_dishwasher"]),
+    ],
+    "master_bedroom": [
+        (0, ["furniture_bed", "furniture_wardrobe3", "furniture_dresser", "furniture_bedside"]),
+        (0, ["furniture_bed", "furniture_wardrobe_sliding", "furniture_armchair", "furniture_bedside"]),
+        (13, ["furniture_bed", "furniture_wardrobe3", "furniture_desk", "furniture_office_chair", "furniture_bedside"]),
+        (15, ["furniture_bed", "furniture_wardrobe_sliding", "furniture_tv_unit", "furniture_bench", "furniture_bedside"]),
+        (12, ["furniture_bed", "furniture_wardrobe3", "furniture_drawers", "furniture_recliner", "furniture_bedside"]),
+    ],
+    "bedroom": [
+        (0, ["furniture_bed_queen", "furniture_wardrobe2", "furniture_bedside"]),
+        (0, ["furniture_bed_single", "furniture_kids_desk", "furniture_wardrobe2", "furniture_bookshelf"]),
+        (9, ["furniture_bunk_bed", "furniture_toy_storage", "furniture_wardrobe2", "furniture_kids_desk"]),
+        (10, ["furniture_bed_queen", "furniture_wardrobe_sliding", "furniture_desk", "furniture_office_chair", "furniture_bedside"]),
+        (11, ["furniture_bed", "furniture_wardrobe3", "furniture_dresser", "furniture_bedside"]),
+        (0, ["furniture_bed_queen", "furniture_wardrobe2", "furniture_drawers", "furniture_bedside"]),
+        (8, ["furniture_bed_single", "furniture_bed_single", "furniture_wardrobe2", "furniture_bedside"]),
+    ],
+    "bathroom": [
+        (0, ["furniture_shower", "furniture_wc", "furniture_vanity"]),
+        (5, ["furniture_bathtub", "furniture_wc", "furniture_vanity"]),
+        (0, ["furniture_shower", "furniture_wc", "furniture_basin"]),
+        (6, ["furniture_bathtub", "furniture_shower", "furniture_wc", "furniture_vanity"]),
+    ],
+    "study": [
+        (0, ["furniture_desk", "furniture_office_chair", "furniture_bookshelf"]),
+        (8, ["furniture_desk", "furniture_office_chair", "furniture_filing", "furniture_bookshelf", "furniture_armchair"]),
+        (7, ["furniture_desk", "furniture_office_chair", "furniture_diwan", "furniture_bookshelf"]),
+    ],
+    "utility": [
+        (0, ["furniture_washing_machine", "furniture_storage_shelf"]),
+        (0, ["furniture_washing_machine", "furniture_sink_unit", "furniture_tall_unit"]),
+        (0, ["furniture_washing_machine", "furniture_shoe_rack", "furniture_storage_shelf"]),
+    ],
+}
+# Pieces added after the set while there is room (and the room is big enough to stay uncluttered)
+EXTRAS = {
+    "living": ["furniture_plant", "furniture_floor_lamp", "furniture_bookshelf", "furniture_console", "furniture_side_table",
+               "furniture_wall_art", "furniture_pouf", "furniture_plant", "furniture_rug"],
+    "lounge": ["furniture_plant", "furniture_floor_lamp", "furniture_bookshelf", "furniture_wall_art", "furniture_rug"],
+    "dining": ["furniture_plant", "furniture_wall_art", "furniture_sideboard", "furniture_plant"],
+    "kitchen": ["furniture_tall_unit", "furniture_dishwasher"],
+    "master_bedroom": ["furniture_rug", "furniture_plant", "furniture_floor_lamp", "furniture_pouf", "furniture_wall_art",
+                       "furniture_mirror", "furniture_drawers"],
+    "bedroom": ["furniture_rug", "furniture_plant", "furniture_bookshelf", "furniture_floor_lamp", "furniture_wall_art", "furniture_drawers"],
+    "study": ["furniture_plant", "furniture_floor_lamp", "furniture_side_table", "furniture_wall_art"],
+    "patio": ["furniture_plant", "furniture_planter", "furniture_swing"],
+    "terrace": ["furniture_plant", "furniture_planter", "furniture_outdoor_chair"],
+    "balcony": ["furniture_plant"],
+    "deck": ["furniture_planter", "furniture_plant"],
+}
+# about one extra piece for every this many m2 left once the set is in
+EXTRA_PER_M2 = 5.5
+
+
 SMALLER = {
     "furniture_bed": [("furniture_bed_queen", None), ("furniture_bed_single", None)],
     "furniture_bed_queen": [("furniture_bed_single", None)],
-    "furniture_wardrobe3": [("furniture_wardrobe2", None)], "furniture_wardrobe_sliding": [("furniture_wardrobe_sliding", 1.8), ("furniture_wardrobe2", None)],
+    "furniture_wardrobe3": [("furniture_wardrobe2", None), ("furniture_wardrobe2", 0.9)], "furniture_wardrobe_sliding": [("furniture_wardrobe_sliding", 1.8), ("furniture_wardrobe2", None)],
     "furniture_sofa": [("furniture_sofa2", None)], "furniture_sofa2": [("furniture_diwan", None)],
     "furniture_tv_unit": [("furniture_tv_unit", 1.4), ("furniture_tv", None)],
-    "furniture_kitchen": [("furniture_kitchen", 2.2), ("furniture_kitchen", 1.8)],
-    "furniture_fridge": [("furniture_fridge_single", None)], "furniture_vanity": [("furniture_basin", None)],
+    "furniture_kitchen": [("furniture_kitchen", 2.2), ("furniture_kitchen", 1.8), ("furniture_kitchen", 1.5), ("furniture_kitchen", 1.2)],
+    "furniture_wardrobe2": [("furniture_wardrobe2", 0.9)],
+    "furniture_fridge": [("furniture_fridge_single", None)], "furniture_vanity": [("furniture_vanity", 0.9), ("furniture_basin", None), ("furniture_basin", 0.45)],
     "furniture_shower": [("furniture_shower", 0.8)], "furniture_table": [("furniture_dining_round", None)],
     "furniture_dresser": [("furniture_dresser", 0.9)], "furniture_desk": [("furniture_desk", 1.0)],
 }
@@ -336,6 +419,7 @@ class Plan:
                 e[k] = float(e.get(k) or 0)
         self.floor = floor
         self.notes: list[str] = []
+        self.rng = random.Random()                  # furnishing picks sets and spots with this
 
     # ---- lookups -----------------------------------------------------------------------------
     def of(self, floor, *types):
@@ -867,13 +951,18 @@ class Plan:
         taken += [fbox(e) for e in self.of(f, "stairs")]
         solid = list(taken)                     # things you can't walk through (a door's swing you can)
         # door swings and a walking strip in front of doors
+        # a door on this room's wall: its line can sit up to half a thick wall (plus a read plan's slack)
+        # away from the room's edge
+        DT = max(T, 0.45 * U)
         for o in self.of(f, "door"):
             ax, ay, bx, by = ends(o)
-            L = o["width"]
-            if horiz(o) and (abs(ay - y0) < T or abs(ay - y1) < T) and x0 - T < (ax + bx) / 2 < x1 + T:
-                taken.append((min(ax, bx), ay - L, max(ax, bx), ay + L))
-            elif vert(o) and (abs(ax - x0) < T or abs(ax - x1) < T) and y0 - T < (ay + by) / 2 < y1 + T:
-                taken.append((ax - L, min(ay, by), ax + L, max(ay, by)))
+            # the swing reaches as far as a leaf is wide: a wide opening is a pair of leaves
+            L = o["width"] if o["width"] <= 1.2 * U else o["width"] / 2
+            L = min(L, 0.9 * U)
+            if horiz(o) and (abs(ay - y0) < DT or abs(ay - y1) < DT) and x0 - DT < (ax + bx) / 2 < x1 + DT:
+                taken.append((min(ax, bx) - 0.1 * U, ay - L, max(ax, bx) + 0.1 * U, ay + L))
+            elif vert(o) and (abs(ax - x0) < DT or abs(ax - x1) < DT) and y0 - DT < (ay + by) / 2 < y1 + DT:
+                taken.append((ax - L, min(ay, by) - 0.1 * U, ax + L, max(ay, by) + 0.1 * U))
         windows = []
         if t in TALL:
             for o in self.of(f, "window"):
@@ -917,6 +1006,9 @@ class Plan:
             # a bed would rather not have its head under a window
             cands = [(sc + (60 if t in BED_SIZES and not self.on_wall(e) else 0), e) for sc, e in cands if self.on_wall(e, openings=False)]
         cands = [(sc + self.facing_penalty(r, t, e), e) for sc, e in cands]
+        # a little chance in where a piece goes, so the same room isn't laid out the same way every time
+        jit = 0 if t in CENTRED else 25
+        cands = [(sc + self.rng.random() * jit, e) for sc, e in cands]
         cands.sort(key=lambda p: p[0])
         def inside(b):
             return b[0] >= x0 - 0.5 and b[1] >= y0 - 0.5 and b[2] <= x1 + 0.5 and b[3] <= y1 + 0.5
@@ -984,18 +1076,18 @@ class Plan:
         b.pop("inset", None)
         self.furnish(b)
 
-    def furnish_all(self, floor=None, refurnish=False):
+    def furnish_all(self, floor=None, refurnish=False, keep=()):
         """Furniture in every room (of one floor, or all) that has none, each where it belongs.
         Returns {room name: pieces placed}."""
         done = {}
         for r in self.rooms(floor):
-            if not r.get("kind") or r.get("kind") not in KINDS:
+            if not r.get("kind"):
                 r["kind"] = guess_kind(r.get("name"))
-            if r["kind"] == "hallway":
-                continue
+            if r["kind"] not in KINDS or r["kind"] == "hallway":
+                continue                                  # parking, ramps, lifts, halls: nothing to furnish
             have = self.furniture_in(r)
-            if have and not refurnish:
-                continue
+            if have and (not refurnish or r["kind"] in keep):
+                continue                                  # furnished already (or its fitted layout is kept)
             self.remove(have)
             made = self.furnish(r)
             if made:
@@ -1010,7 +1102,19 @@ class Plan:
         elif types is None and re.search(r"store|pantry", name):
             types = ["furniture_storage_shelf", "furniture_storage_shelf"]
         bed = None
-        for t in types or DEFAULT_SET.get(r.get("kind"), []):
+        kind = r.get("kind")
+        extras = []
+        if types is None and kind in RECIPES:
+            area = r["width"] * r["height"] / (U * U)
+            fits = [pieces for need, pieces in RECIPES[kind] if area >= need]
+            types = list(self.rng.choice(fits))
+            pool = list(EXTRAS.get(kind, []))
+            self.rng.shuffle(pool)
+            extras = pool
+        elif types is None and kind in EXTRAS:
+            pool = list(EXTRAS[kind]); self.rng.shuffle(pool)
+            extras = pool
+        for t in types or DEFAULT_SET.get(kind, []):
             # a smaller piece when the room is tight, rather than nothing
             tries = [(t, None)] + (SMALLER.get(t, []) if types is None else [])
             for t2, w in tries:
@@ -1022,9 +1126,28 @@ class Plan:
                         made.append(e)
                         if t2 in BED_SIZES:
                             bed = e
-                        if r.get("kind") == "dining" and t2 in ("furniture_table", "furniture_dining_round"):
+                        if r.get("kind") == "dining" and t2 in ("furniture_table", "furniture_dining_round", "furniture_dining4", "furniture_dining8"):
                             made.extend(self.chairs_round(r, e))
                     break
+                except ActionError:
+                    continue
+        # then the finishing pieces, while the room has space to spare for them
+        if extras:
+            x0, y0, x1, y1 = rbox(r)
+            used = sum((fbox(e)[2] - fbox(e)[0]) * (fbox(e)[3] - fbox(e)[1]) for e in self.furniture_in(r)
+                       if e["type"] != "furniture_rug")
+            spare = ((x1 - x0) * (y1 - y0) - used) / (U * U)
+            want = int(spare // EXTRA_PER_M2)
+            have = {e["type"] for e in self.furniture_in(r)}
+            for t in extras:
+                if want <= 0:
+                    break
+                if t == "furniture_rug" and "furniture_rug" in have:
+                    continue
+                try:
+                    made.append(self.place(r, t))
+                    have.add(t)
+                    want -= 1
                 except ActionError:
                     continue
         return made

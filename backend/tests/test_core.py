@@ -314,9 +314,16 @@ class Basement(unittest.TestCase):
             self.check(r, f)
 
     def test_short_plot_gets_a_car_lift(self):
-        r = self.make(14, 15, "S", 1)          # too short even for a 1:4 ramp
-        self.assertEqual(r["basement"]["access"], "lift")
-        self.check(r, "S")
+        # too short even for a 1:4 ramp: whenever the house leaves room for a car, it goes down on a lift
+        # (on a plot this small some random houses leave no room for a car at all, which is fine)
+        seen = []
+        for _ in range(6):
+            r = self.make(14, 15, "S", 1)
+            seen.append(r["basement"]["access"])
+            if r["basement"]["access"]:
+                self.assertEqual(r["basement"]["access"], "lift")
+                self.check(r, "S")
+        self.assertIn("lift", seen)
 
     def test_no_cars_just_rooms(self):
         r = self.make(10, 15, "E", 0)

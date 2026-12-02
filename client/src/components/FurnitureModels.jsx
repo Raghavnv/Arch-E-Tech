@@ -778,7 +778,7 @@ const MODELS = {
   furniture_sofa: Sofa, furniture_sofa2: Sofa, furniture_armchair: Armchair,
   furniture_coffee_table: CoffeeTable, furniture_tv_unit: TVUnit, furniture_tv: WallTV,
   furniture_sideboard: Sideboard, furniture_bookshelf: Bookshelf,
-  furniture_table: DiningTable, furniture_dining_round: (p) => <DiningTable {...p} round />,
+  furniture_table: DiningTable, furniture_dining4: DiningTable, furniture_dining8: DiningTable, furniture_dining_round: (p) => <DiningTable {...p} round />,
   furniture_chair: DiningChair, furniture_desk: Desk, furniture_office_chair: OfficeChair,
   furniture_fridge: Fridge, furniture_fridge_single: Fridge, furniture_wc: WC, furniture_shower: Shower,
   furniture_basin: Basin, furniture_washing_machine: WashingMachine,
