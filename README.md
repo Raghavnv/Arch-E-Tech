@@ -43,10 +43,13 @@ Write the house you want in plain English. The prompt is read for:
 - total area in sq ft or m²
 - number of floors and how bedrooms split between them (2-1, 1-2, 2-2 …)
 - balcony, patio, terrace, study and other rooms
+- phrasing like "4 small bedrooms … 1 master", "each bedroom with an ensuite", and houses of up to 10 bedrooms
 
 **Outdoor spaces:** tick Patio, Balcony or Terrace on the form (or say so in the prompt). A patio is built off the living or dining room on the ground floor, away from the front door. Balconies go off the master bedroom (or another bedroom) on each upper floor, with railings and a wide door. The terrace takes the open roof of the floor below where there is one, or is built off the family lounge. A balcony or terrace on a one-storey house offers to make it two floors. Sizes and sides change every time, so houses still come out different.
 
-The planner picks similar reference houses, asks the LLM to design a new layout, then cleans and validates it. Bedrooms are spread around the house rather than lined up. If the LLM's answer is unusable, a reference plan is adapted instead, so a plan is always produced.
+The procedural generator (`layout_generator.py`) designs the house first; the LLM (from reference houses) and an adapted reference plan are the fallbacks, so a plan is always produced. Every house draws its own **massing**: spread-out wings round the living spaces (most often), rambling, L or T, or a compact block, each with its own randomised outline targets, so the same brief gives a different house every time. Bedrooms are spread around the house rather than lined up, and two rooms open straight off the living area instead of through a corridor of their own (any leftover dead-end hallway is folded into a neighbouring room by `corridor_check.py`).
+
+Every plan is checked before it is returned (`plan_audit.py`): no overlapping rooms, every room reachable from the front door (and up and down the stairs), doors and windows on walls, furniture inside its room and out of doorways, stairs lined up between floors. A layout with an unreachable room is thrown away; if the patio, balcony or terrace asked for has no outside wall to go on, the house is drawn again.
 
 Room sizes are generous: bedrooms 12.5–24 m² (about 16 m² on average), the master 17 m² and up, bathrooms 4.2–10 m² with the master's own bathroom the biggest. The master is a **suite**: bedroom → walk-in closet (1.5–2 m wide, with wardrobes) → ensuite bathroom, and the bathroom is entered only through the closet. On a very tight plot the closet is left out rather than squeezing the bedroom.
 
@@ -123,6 +126,14 @@ again moves their vote. Owners see the tally and the notes; votes survive new fi
 - Balconies and patios get railings automatically.
 - In 3D the floors are stacked into one house, with stair openings cut through the slabs, and you can switch between floors or show them all.
 
+### Basement and parking
+Tick **Add a basement** on New Project (or Studio → Plan & build → Basement): cars below (0-4), rooms (home theatre, gym, games room, store, home office, laundry) and the **ramp**:
+- **At the front** (default): the ramp runs straight down from a gated entrance on the front-door side, facing the street, to a garage door just under the front of the house; cars drive straight in and park side by side. The ground floor stands on a **raised plinth** (1.05 m above the road, with steps up to the door), so the ramp is short: about 6.4 m in the front yard (1:4) and 3.2 m on under the house. The house moves back on the plot as far as the ramp needs, where the plot allows.
+- **Beside the house**: a gentler ramp (about 15 m) in a strip along the side.
+- A car lift where the plot is too short for either; the notes say why whenever an option can't be used.
+
+The basement stair comes up against a wall (in a corner where it can) of a living room, hall or similar, never a bedroom or bathroom, a door's swing or the main stair. A pump and electrical room is always added, and a lobby by the parking holds the stair. In 3D: gate with lit pillars, wall lights down the ramp, a lit soffit where it runs under the house; on a raised house the plinth is solid, every outside door gets a landing and steps with handrails (turned along the wall when the ramp is in the way), a raised patio gets a railing and its own steps, and the basement's roof beyond the house is a paved terrace.
+
 ### The Studio (2D editor)
 - Draw walls, doors, windows, stairs and railings. Place furniture from the library.
 - **Smart Snap:** walls snap to each other's ends, to right angles and to the grid.
@@ -136,7 +147,7 @@ again moves their vote. Owners see the tally and the notes; votes survive new fi
 - **(i) tips** next to each feature explain what it does.
 
 ### Feature dock
-The Studio's right sidebar, styled like the left Tools panel: a search box, then every feature as an icon grid under three headings (View & present, Design, Reports & export), all visible at once. The plan canvas sits between the two sidebars and resizes when either is hidden; hidden, the right sidebar becomes a slim rail of icons:
+The Studio's right sidebar: a search box, **Next step** cards that change as the house moves on (draw it, style it, show it off), then every feature in six groups that open one at a time (Style & interiors, See it, Plan & build, Check, Cost & money, Share & export). Each feature appears in one place only. The plan canvas sits between the two sidebars and resizes when either is hidden; hidden, the right sidebar becomes a slim rail of icons. Some of the features:
 
 | Group   | Feature        | What it does |
 |---------|----------------|--------------|
@@ -156,7 +167,10 @@ The Studio's right sidebar, styled like the left Tools panel: a search box, then
 ### Furniture
 Studio → Check → **Furniture**:
 - **Furnish empty rooms** (or **Refurnish every room**) puts the right pieces in each room for what it is: bed, bedside tables and wardrobe in a bedroom, sofa, TV unit and coffee table in the living room, a table with chairs in the dining room, counter and fridge in the kitchen, shower, WC and basin in a bathroom, outdoor seating on a patio or balcony. Beds, wardrobes, counters and TV units stand against a real wall (not an open-plan edge), beds keep their heads off windows where they can, nothing goes in a door's swing, and a smaller piece is used when a room is tight (queen or single bed, single-door fridge, shorter counter). Rooms are recognised by their names when the reader gives no type ("Toilet 2", "Kids Room").
+- **Varied, not one set:** each room type has several furniture sets (a bedroom might get a queen bed and wardrobe, twin singles, a bunk bed with toy storage, or a bed with a desk corner), picked to suit the room's size, then finishing pieces (rug, plants, floor lamp, bookshelf, side table, wall art, pouf) while there is room. Where each piece stands varies a little each time.
+- Generated plans are refurnished this way (their fitted kitchens and bathrooms kept), and every bathroom gets a WC and a basin.
 - Imported plans (Import plan) are furnished the same way, with **Add furniture to every room** ticked by default.
+- Nothing is left in a doorway: a piece in a door's way slides along its wall until the door is clear.
 - **Check:** every piece must be inside its room, not through a wall, not in a doorway, not on another piece, and usable: 0.7 m in front of a wardrobe, 0.9 m in front of a kitchen counter, 0.6 m along one side of a bed to get in, and so on. Problems are listed and outlined in red on the plan, and update as you drag pieces.
 
 ### Furniture in 3D
@@ -170,11 +184,13 @@ Beds, sofas, armchairs, coffee tables, TV units, wardrobes, sideboards, bookshel
 - **Saved · 12 s ago:** beside Save, when the plan last reached the server (or "Not synced yet").
 - **Project notes:** Plan & build → Project notes, saved as you type and shown on the Overview's title card.
 - **Welcome back:** a project reopens on the floor, 2D / 3D view, roof and floors setting, and plan pan and zoom it was left on.
+- **The app's own pop-ups:** confirmations, messages and prompts use in-app dialogs (`AppDialog.jsx`), not the browser's.
+- **Short side panels:** checks that pass fold to one line (tap to see why), so only what needs work is read; long tables (loan payments by stage, how materials were worked out) open on request.
 
 ### Walkthrough of the whole house
 First-Person Walkthrough walks every floor at once: climb the stairs to the floors above, go down to the basement, and walk down the car ramp from the drive. Stairs reach the floor above step for step; rails along each flight keep you on it, with the foot and the head left open so you can step on and off. Windows are solid (only doorways let you through), and movement is checked in short steps so a slow frame can't carry you through a wall. The minimap shows the floor you are on. Without a captured mouse (a trackpad, or a browser that refuses), drag to look.
 
-**Basement stairs** come up indoors and inside one room, never across a wall, in a door's swing, on top of the main stair or outdoors; furniture still in the way is moved elsewhere in its room. A basement with parking is reached by an open ramp beside the house, with retaining walls, anti-skid ribs and a garage door at the bottom, visible from outside.
+**Basement stairs** come up indoors and inside one room, never across a wall, in a door's swing, on top of the main stair or outdoors; furniture still in the way is moved elsewhere in its room. Moving a flight in 2D moves its copy on the floor above or below, and the opening in the floor follows it. On a raised house you step up into the house from outside.
 
 ### Walls, floors, ceilings and lights
 In the 3D view the finishes panel has three tabs:
@@ -339,6 +355,13 @@ Dashboard → **Import plan** (new project) or Studio feature dock → **Import 
 1. Upload a photo, scan or PDF (first page) of a floor plan, up to 15 MB.
 2. The plan reader (`ml/`, a U-Net trained on ResPlan and generated plans, plus OCR) finds walls, doors, windows and rooms,
    reads room names ("M. BEDROOM", "TOI.", "SIT OUT") and room sizes ("12'0\" x 10'6\"").
+   - **Big layouts and big sheets:** a quick first read finds the building on the page and crops to it, then the plan is read
+     at the scale that keeps walls about 5.5 px thick (the model's best), in overlapping tiles when that is large.
+   - **Rooms** are the biggest rectangles inside the floor the model found, so an L-shaped lounge becomes the lounge plus a
+     hallway and nothing spills past a wall; several names written in one open area ("LIVING", "KITCHEN") split it.
+   - **Names** cover lounges, great rooms, dens, drawing rooms, primary suites, kitchenettes, lavatories, mud rooms, foyers,
+     verandahs, carports and the usual abbreviations (DRG, LVG, DNG, TOI., M.BED, W.I.C.); bathrooms are read before bedrooms.
+   - Short scraps of wall that don't close at both ends (jambs, furniture, text) are dropped.
 3. Review the traced plan over the faded drawing. The scale comes from the written room sizes when there are any,
    otherwise from wall thickness; **Measure a known length** sets it exactly.
 4. Accept, then edit as usual.
@@ -363,10 +386,14 @@ Groq writes the advice when `GROQ_API_KEY` is set. Without it, rule-based cuts a
 ## How it works
 
 ```
- prompt ──► parse_prompt ──► build_program ──► plan_designer ──────────► multi_floor ──► elements JSON
-           (bedrooms, baths,   (rooms + sizes     (reference plans +        (split floors,     (walls, doors,
-            kitchen, area,      to fit the area)   Groq LLM layout,          stairs, railings,  windows, rooms,
-            floors, extras)                        validate / adapt)         balcony)           furniture)
+ prompt ──► parse_prompt ──► build_program ──► layout_generator ──► multi_floor ──► corridor_check ──► outdoor spaces
+           (bedrooms, baths,   (rooms + sizes     (massing, wings,      (split floors,   (fold dead-end    (patio, balcony,
+            kitchen, area,      to fit the area)   zones; LLM and        stairs,          hallways)         terrace) ──► basement
+            floors, extras)                        reference fallback)   railings)                                       │
+                                                                                                                         ▼
+                                       elements JSON ◄── plan_audit (redraw if a room is unreachable) ◄── varied furnishing,
+                                    (walls, doors, windows,                                                doorways cleared
+                                     rooms, furniture)
                                                                                                   │
                      ┌────────────────────────────────────────────────────────────────────────────┤
                      ▼                         ▼                          ▼                      ▼
@@ -390,6 +417,10 @@ Arch-E-Tech/
 │   ├── plan_designer.py         Reference-guided LLM layout, validation, adapt_reference
 │   ├── reference_plans.py       Library of reference house plans
 │   ├── multi_floor.py           Floor splitting, stair placement, balconies, railings
+│   ├── basement.py              Basements: parking, front or side ramp, raised plinth, stair, rooms
+│   ├── apartments.py            Blocks of flats (The building)
+│   ├── corridor_check.py        Folds hallways that only serve one or two rooms into a neighbour
+│   ├── plan_audit.py            Checks a plan like a person would; clears doorways of furniture
 │   ├── plan_editor.py           AI Edit: request → actions (AI or parser), carried out, summary
 │   ├── plan_actions.py          The edits themselves: move walls, add rooms / outdoor spaces, doors, windows, furniture
 │   ├── edit_intents.py          Plain-English request parser (works without an AI key)
@@ -435,6 +466,8 @@ Arch-E-Tech/
 │   │   │   ├── PhotoMatch.jsx     Match a photo: finishes from an inspiration photo
 │   │   │   ├── MaterialScan.jsx   Scan a material: camera or upload, identify, tile, lay on the house
 │   │   │   ├── ShoppingList.jsx   Furniture to buy, room by room, with shop links
+│   │   │   ├── AppDialog.jsx      The app's own alert / confirm / prompt dialogs
+│   │   │   ├── BasementOptions.jsx, BasementPanel.jsx  Basement: cars, rooms, ramp
 │   │   │   └── InfoTip.jsx        (i) explanations
 │   │   └── utils/
 │   │       ├── costs.js           Cost takeoff
@@ -454,6 +487,7 @@ Arch-E-Tech/
 │   │       ├── shareI18n.js       The share page in English, Hindi, Kannada and Tamil
 │   │       ├── planSymbols.js, textureLibrary.js, wallTexture.js
 │   └── vite.config.js
+├── samples/reader-test/         12 floor plan PDFs (small to very large, varied styles) and answers.json, for testing the reader
 ├── ml/                          Plan reader: training data, model training, OCR, plan_reader service (see ml/README.md)
 ├── render.yaml                  Render blueprint for the backend
 └── vercel.json                  SPA rewrites for the frontend
@@ -516,7 +550,12 @@ The numbers people rely on are checked automatically, with the demo house as a r
 - `client/tests/` (Node's test runner): EMI and loan limits, the solar subsidy and sizing, panel layout,
   rainwater, the plot from the map, the accessibility and earthquake checks, colour maths. Run from `client/`: `npm test`
 
-Both run on every push (`.github/workflows/tests.yml`).
+- Whole generated houses from varied prompts are audited with `plan_audit.py` (`GeneratedPlansAudit`): nothing
+  overlapping, every room reachable, doors and windows on walls, furniture clear of doorways, the rooms asked for.
+- `ml/tests/` checks the reader's vector step: `ml/.venv/bin/python -m unittest discover ml/tests`.
+
+Both main suites run on every push (`.github/workflows/tests.yml`). To try the reader by hand, upload the PDFs in
+`samples/reader-test/`; `answers.json` lists the true rooms, doors and windows of each generated one.
 
 ## Environment variables
 
@@ -580,7 +619,9 @@ All project, photo and AI endpoints except health take `Authorization: Bearer <t
 | POST | `/api/projects` | Create a project |
 | GET / PUT / DELETE | `/api/projects/{id}` | Read, save or delete a project |
 | POST | `/api/projects/{id}/duplicate` | Copy a project |
-| POST | `/api/ai/generate-plan` | Prompt (+ optional `plot_width_m`, `plot_depth_m`, `facing`, `vastu`) → plan elements, plus `site`, `vastu` and `notes` when a plot is given |
+| POST | `/api/ai/generate-plan` | Prompt (+ optional `plot_width_m`, `plot_depth_m`, `facing`, `vastu`, `outdoor` {patio, balcony, terrace}, `basement` {cars, uses, ramp: "short" \| "long"}) → plan elements, plus `site`, `basement`, `vastu` and `notes` |
+| POST | `/api/ai/add-basement` | Elements + site + `cars`, `uses`, `ramp` → elements with a basement, its report and notes |
+| POST | `/api/ai/furnish-plan` | Elements (+ `floor`, `refurnish`) → every empty room furnished from the varied sets |
 | POST | `/api/ai/edit-plan` | Instruction + elements → edited elements |
 | POST | `/api/ai/vastu-check` | Elements + which way north points → Vastu score and checklist |
 | POST | `/api/ai/building-check` | Elements + plot + limits → room-size, window and plot checks |
@@ -622,15 +663,18 @@ Interactive docs: `/docs` on the backend.
 A plan is a list of elements, and **20 units = 1 metre**. Every element is a rectangle drawn from `(left, top)` along `angle`, with `top` on its centre line:
 
 ```json
-{ "type": "wall",   "left": 100, "top": 100, "width": 240, "height": 4, "angle": 0, "floor": 0 }
-{ "type": "door",   "left": 160, "top": 100, "width": 18,  "angle": 0, "floor": 0 }
-{ "type": "room",   "left": 100, "top": 160, "width": 240, "height": 120, "label": "Bedroom 2", "floor": 0 }
-{ "type": "stairs", "left": 300, "top": 200, "width": 60,  "height": 24, "floor": 1, "arrival": true }
+{ "type": "wall",   "left": 100, "top": 100, "width": 240, "height": 8, "angle": 0, "floor": 1 }
+{ "type": "door",   "left": 160, "top": 100, "width": 18,  "height": 5, "angle": 0, "floor": 1 }
+{ "type": "room",   "left": 100, "top": 160, "width": 240, "height": 120, "kind": "bedroom", "name": "Bedroom 2", "floor": 1 }
+{ "type": "stairs", "left": 300, "top": 200, "width": 64,  "height": 22, "angle": 0, "floor": 2, "arrival": true }
+{ "type": "room",   "kind": "ramp", "slope": [0, -1], "drop_m": 3.2, "cover_m": 3.2, "plinth_m": 1.05, "basement": true, "...": "..." }
 ```
 
 - Walls, doors and windows: `(left, top)` is the start of the centre line and `width` is the length.
 - Rooms span `top - height/2` to `top + height/2`.
-- `floor` is the storey (0 = ground). On the upper floor, stairs carry `arrival: true`.
+- `floor` is the storey: 1 = ground, 2 and up above it, -1 = basement. A flight is drawn on the floor it starts from;
+  its copy on the floor it reaches carries `arrival: true`. Walls' `height` is their thickness (8 = 0.4 m).
+- A ramp's `plinth_m` raises the whole house onto a plinth in 3D; `cover_m` is how far it runs on under the house.
 - Furniture, railings and textures use the same rectangle convention.
 
 ---
@@ -653,3 +697,5 @@ A plan is a list of elements, and **20 units = 1 metre**. Every element is a rec
 | AI Edit says it needs a key, or plans feel basic | `GROQ_API_KEY` is missing, so the reference and rule-based fallbacks are running. |
 | First request is slow | Render's free tier was asleep. Wait ~30 s. |
 | Walkthrough mouse look doesn't work | Click the 3D view to capture the mouse. Press Esc to release it. |
+| Plan import behaves like an older version | The reader runs separately: rebuild with `sh ml/make_space.sh` and upload `ml/space_build` to the Hugging Face Space (`ml/DEPLOY.md`), or restart the local `plan-reader`. |
+| An old basement still has the long side ramp | Redraw it: Studio → Plan & build → Basement → apply. |
