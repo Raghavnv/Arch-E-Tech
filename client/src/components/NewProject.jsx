@@ -5,6 +5,7 @@ import ImportPlanModal from './ImportPlanModal';
 import MicButton from './MicButton';
 import ApartmentOptions, { DEFAULT_BUILDING, buildingRequest } from './ApartmentOptions';
 import BasementOptions, { DEFAULT_BASEMENT } from './BasementOptions';
+import LayoutChoices from './LayoutChoices';
 import { isImperial } from '../utils/units';
 import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, PenTool, Magnet, Box, Sun, AlertTriangle, Calculator, MessageSquare, Image as ImageIcon, FileText, Check, Plus, Upload, Type, FileImage, Building2 } from 'lucide-react';
 
@@ -14,6 +15,7 @@ export default function NewProject() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
   const [importOpen, setImportOpen] = useState(false);
+  const [choices, setChoices] = useState(null);       // the generate request, while its layouts are shown
   // the plot is optional: frontage (along the road) x depth, which side the road is on, and Vastu
   const [plot, setPlot] = useState({ width: '', depth: '', facing: 'N', vastu: false });
   const [building, setBuilding] = useState(DEFAULT_BUILDING);
@@ -281,32 +283,16 @@ export default function NewProject() {
                       }
                     }
                     if (config.initMode === 'generative') {
-                      try {
-                        const res = await fetch(`${API_URL}/api/ai/generate-plan`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            // the Number of Floors slider, unless the prompt says otherwise (the generator draws up to 3)
-                            prompt: promptWithFloors(config.prompt || 'Default modern house', Math.min(3, config.floors || 1)),
-                            outdoor,
-                            ...(basement.on ? { basement: { cars: basement.cars, uses: basement.uses, ramp: basement.ramp || 'short' } } : {}),
-                            ...(plotGiven ? { plot_width_m: toMetres(plot.width), plot_depth_m: toMetres(plot.depth), facing: plot.facing } : {}),
-                            ...(plot.vastu ? { vastu: true } : {}),
-                          }),
-                        });
-                        const data = await res.json().catch(() => ({}));
-                        if (!res.ok || !data.elements) throw new Error(data.detail || `the server answered ${res.status}`);
-                        initialElements = data.elements;
-                        if (data.site || data.vastu || data.notes) {
-                          site = { ...(data.site || {}), notes: data.notes || [], vastu_score: data.vastu?.score ?? null };
-                        }
-                        if (data.basement) site = { ...(site || {}), basement: data.basement };
-                      } catch (err) {
-                        console.error('Failed to generate plan:', err);
-                        setError(`Couldn't generate the plan (${err.message}). Please try again.`);
-                        setIsGenerating(false);
-                        return;
-                      }
+                      // the brief drawn three ways, to choose from (LayoutChoices below)
+                      setChoices({
+                        prompt: promptWithFloors(config.prompt || 'Default modern house', Math.min(3, config.floors || 1)),
+                        outdoor,
+                        ...(basement.on ? { basement: { cars: basement.cars, uses: basement.uses, ramp: basement.ramp || 'short' } } : {}),
+                        ...(plotGiven ? { plot_width_m: toMetres(plot.width), plot_depth_m: toMetres(plot.depth), facing: plot.facing } : {}),
+                        ...(plot.vastu ? { vastu: true } : {}),
+                      });
+                      setIsGenerating(false);
+                      return;
                     }
 
 
@@ -346,10 +332,10 @@ export default function NewProject() {
                   {isGenerating ? (
                     <>
                       <div className="w-4 h-4 border-2 border-zinc-400 border-t-white rounded-full animate-spin"></div>
-                      Generating Layout...
+                      Drawing layouts…
                     </>
                   ) : (
-                    <>{config.initMode === 'upload' ? 'Upload a plan' : 'Launch Studio Engine'} <ArrowRight className="w-4 h-4" /></>
+                    <>{config.initMode === 'upload' ? 'Upload a plan' : config.initMode === 'generative' ? 'Draw three layouts' : 'Launch Studio Engine'} <ArrowRight className="w-4 h-4" /></>
                   )}
                 </button>
                 {error && <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
@@ -359,6 +345,27 @@ export default function NewProject() {
           )}
         </div>
       </div>
+      {choices && <LayoutChoices request={choices} onClose={() => setChoices(null)}
+        onPick={async (data, layouts) => {
+          const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+          const headers = { Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' };
+          let site = null;
+          if (data.site || data.vastu || data.notes) site = { ...(data.site || {}), notes: data.notes || [], vastu_score: data.vastu?.score ?? null };
+          if (data.basement) site = { ...(site || {}), basement: data.basement };
+          const res = await fetch(`${API_URL}/api/projects`, {
+            method: 'POST', headers, body: JSON.stringify({ name: config.name || 'Untitled Project', elements_data: data.elements, site }),
+          });
+          if (res.status === 401) { localStorage.removeItem('token'); navigate('/auth'); return; }
+          if (!res.ok) throw new Error(`Couldn't save the new project (the server answered ${res.status}).`);
+          const project = await res.json();
+          // every layout drawn is kept as an option, so Compare options can put them side by side later
+          if (layouts.length > 1) {
+            for (const l of layouts) {
+              await fetch(`${API_URL}/api/projects/${project.id}/options`, { method: 'POST', headers, body: JSON.stringify(l) }).catch(() => null);
+            }
+          }
+          navigate(`/studio?projectId=${project.id}`);
+        }} />}
       {importOpen && <ImportPlanModal onClose={() => setImportOpen(false)} mode="new"
         onAccept={async ({ elements, name }) => {
           const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';

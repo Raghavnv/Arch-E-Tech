@@ -97,10 +97,14 @@ def split_bedrooms(beds: int, floors: int, rng: random.Random) -> list[int]:
     return list(rng.choice(options))
 
 
-def _room(kind: str, area: float, ensuite: bool = False) -> fb.Room:
+def _room(kind: str, area: float, ensuite: bool = False, name: str | None = None) -> fb.Room:
     spec = fb.KIND_SPEC[kind]
-    return fb.Room(id=f"r{uuid.uuid4().hex[:6]}", kind=kind, name=spec[0], area=float(area),
+    return fb.Room(id=f"r{uuid.uuid4().hex[:6]}", kind=kind, name=name or spec[0], area=float(area),
                    row=spec[5], ensuite=ensuite)
+
+
+# rooms the brief named that belong downstairs: near the kitchen, the entrance, the guests
+GROUND_NAMES = ("Study", "Home Office", "Utility", "Laundry", "Utility & Laundry", "Store Room", "Pooja Room", "Staff Room", "Home Theatre")
 
 
 def floor_programs(program: list[fb.Room], split: list[int], baths_total: int, powders: int):
@@ -117,6 +121,11 @@ def floor_programs(program: list[fb.Room], split: list[int], baths_total: int, p
         baths[baths.index(max(baths))] -= 1
     baths[0] += max(0, baths_total - sum(baths))
 
+    # the named rooms (gym, library, store, pooja ...) keep their names; the ones that suit a quiet
+    # upper floor go up there, shared out between the floors with bedrooms
+    named = [r for r in program if r.kind in ("utility", "study")]
+    ground_named = [r for r in named if r.name in GROUND_NAMES or len(split) == 1]
+    upper_named = [r for r in named if r not in ground_named]
     programs = []
     for f, beds in enumerate(split):
         rooms: list[fb.Room] = []
@@ -125,15 +134,17 @@ def floor_programs(program: list[fb.Room], split: list[int], baths_total: int, p
             if by_kind.get("dining"):
                 rooms.append(_room("dining", area("dining", 12)))
             rooms.append(_room("kitchen", area("kitchen", 10)))
-            for k in ("utility", "study"):
-                if by_kind.get(k):
-                    rooms.append(_room(k, area(k, 6)))
+            for r in ground_named:
+                rooms.append(_room(r.kind, r.area, name=r.name))
         else:
             # a family lounge at the top of the stairs; the generator needs a kitchen-sized room too,
             # which becomes a balcony or a study afterwards
             # sized to the bedrooms it serves, so a floor with one bedroom gets a landing lounge, not a second living room
             rooms.append(_room("living", max(12.0, min(area("living", 24) * 0.65, 8.0 + 4.0 * beds))))
             rooms.append(_room("kitchen", 6.0))
+            for i, r in enumerate(upper_named):
+                if i % (len(split) - 1) == f - 1:
+                    rooms.append(_room(r.kind, r.area, name=r.name))
         # the generator expects one master per floor; it is renamed to a plain bedroom off the master floor
         for i in range(beds):
             kind = "master_bedroom" if i == 0 else "bedroom"

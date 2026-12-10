@@ -370,6 +370,19 @@ def furniture_piece(t, cx, cy, back, floor, w_m=None, d_m=None):
             "width": w, "height": d, "angle": a, "floor": floor}
 
 
+# what a room named for its use is furnished with (it may be drawn as a study, utility or lounge)
+NAMED_ROOM_SETS = [
+    (r"gym|fitness|workout|exercise|yoga", ["furniture_rug", "furniture_mirror", "furniture_storage_shelf", "furniture_bench"]),
+    (r"theat|media|cinema|movie|screening", ["furniture_tv_unit", "furniture_tv", "furniture_sectional", "furniture_recliner",
+                                             "furniture_side_table"]),
+    (r"library|reading", ["furniture_bookshelf", "furniture_bookshelf", "furniture_armchair", "furniture_floor_lamp",
+                          "furniture_side_table", "furniture_rug"]),
+    (r"games|play|rumpus|recreation|billiard", ["furniture_table", "furniture_sofa2", "furniture_tv_unit", "furniture_storage_shelf"]),
+    (r"staff|servant|maid|driver|help", ["furniture_bed_single", "furniture_wardrobe2"]),
+    (r"laundry", ["furniture_washing_machine", "furniture_storage_shelf"]),
+    (r"hobby|music|craft|art studio", ["furniture_desk", "furniture_chair", "furniture_storage_shelf", "furniture_armchair"]),
+]
+
 # Room to use a piece: (clear in front of it, clear along one long side), metres. A bed needs space at its
 # foot and along one side to get in; a wardrobe, counter or desk needs room in front to open and stand.
 CLEARANCE = {
@@ -1101,6 +1114,12 @@ class Plan:
             types = ["furniture_pooja"]
         elif types is None and re.search(r"store|pantry", name):
             types = ["furniture_storage_shelf", "furniture_storage_shelf"]
+        elif types is None:
+            # rooms the brief named for a use of their own, whatever kind they are drawn as
+            for pat, pieces in NAMED_ROOM_SETS:
+                if re.search(pat, name):
+                    types = list(pieces)
+                    break
         bed = None
         kind = r.get("kind")
         extras = []

@@ -85,6 +85,7 @@ class Room:
     row: str = "public"
     ensuite: bool = False
     no_closet: bool = False          # a small brief: the master keeps its whole area, no walk-in closet
+    attached: str = ""               # a bathroom that belongs to this bedroom (its id): entered only from it
     x0: int = 0
     y0: int = 0
     x1: int = 0
@@ -126,7 +127,7 @@ def parse_prompt(prompt: str) -> dict:
             if extra and re.search(r"small|kids?|children|guest|bunk", m.group(0)):
                 out["bedrooms"] += _to_int(extra.group(1)) or 0      # those, plus the master
     # "each bedroom with an ensuite", "every bedroom has its own bathroom"
-    out["ensuite_all"] = bool(re.search(r"\b(?:each|every|all(?:\s+the)?)\s+(?:of\s+the\s+)?bed\s*rooms?\s+(?:with|has|have|gets?|having)\s+"
+    out["ensuite_all"] = bool(re.search(r"\b(?:each|every|both|all(?:\s+the)?)\s+(?:of\s+the\s+)?bed\s*rooms?\s+(?:with|has|have|gets?|having)\s+"
                                       r"(?:an?\s+|its\s+own\s+|their\s+own\s+)?(?:en-?suite|attached|own\s+bath|bath|toilet|washroom)", t))
     m = re.search(_NUM + r"\s*[- ]?\s*(?:bath(?:room)?s?\b|ba\b|toilets?)", t)
     if m:
@@ -184,7 +185,67 @@ def parse_prompt(prompt: str) -> dict:
     out["dining"] = bool(re.search(r"\bdining\b", t))
     out["utility"] = bool(re.search(r"\b(utility|laundry)\b", t))
     out["studio"] = bool(re.search(r"\bstudio\b", t))
+    out["walk_in"] = bool(re.search(r"walk[- ]?in\s+(?:closet|wardrobe)|dressing\s+(?:room|area)", t))
+    # rooms beyond the usual ones, each as (kind it is drawn as, its name, m2)
+    extras = []
+    for pat, kind, name, area in EXTRA_ROOMS:
+        if re.search(pat, t) and not re.search(r"\b(?:no|without|skip|don'?t\s+(?:want|need))\s+(?:a\s+|an\s+|any\s+)?(?:" + pat + ")", t):
+            if name == "Home Office" and not re.search(r"\bstudy\b", t):
+                out["study_name"] = out.get("study_name") or "Home Office"
+                continue                     # an office alone is the study itself
+            if name == "Laundry":
+                continue                     # a laundry is the utility room, named for both below
+            if name == "Library" and not re.search(r"\b(?:study|office)\b", t):
+                out["study_name"] = "Library"
+                continue                     # so is a library
+            extras.append((kind, name, area))
+    out["extras"] = extras
+    out["unsupported"] = [w for pat, w in UNSUPPORTED if re.search(pat, t)]
+    # "a living room of about 30 sqm" is the living room's size, not the house's
+    out["room_area"] = {}
+    room_spans = []
+    for m in re.finditer(r"([\d][\d,]*(?:\.\d+)?)\s*(sq\.?\s*ft\.?|sqft|square\s*f(?:ee|oo)t|sft|ft2|ft²|sq\.?\s*m\b|sqm|m2|m²|square\s*met(?:er|re)s?)", t):
+        before = t[max(0, m.start() - 45):m.start()]
+        room = re.search(r"\b(living(?:\s+room)?|dining(?:\s+room)?|kitchen|master(?:\s+bed\s*room)?|bed\s*rooms?|study|office|lounge)"
+                         r"\b[\w\s,]{0,20}?(?:of|about|around|approximately|roughly|at|measuring|is|~|:)?\s*(?:about|around|approx\.?|roughly|~)?\s*$", before)
+        joined = room and re.search(r"\b(?:of|about|around|approx\w*|roughly|at|measuring|each)\b|[:~]", before[room.end(1):])
+        if room and (joined or not re.search(r"(?:\d|one|two|three|four|five|six)\s*[- ]?\s*$", before[:room.start(1)])):
+            val = float(m.group(1).replace(",", ""))
+            val = val * 0.092903 if "f" in m.group(2) else val
+            if not 3 <= val <= 70:
+                continue                     # not a room's size: the house's
+            word = room.group(1)
+            kind = ("living" if word.startswith("living") else "dining" if word.startswith("dining") else "kitchen" if word == "kitchen"
+                    else "master_bedroom" if word.startswith("master") else "bedroom" if word.startswith("bed") else
+                    "study" if word in ("study", "office") else "lounge")
+            out["room_area"][kind] = val
+            room_spans.append(m.span())
+    if room_spans:
+        # the house's size is the first area that isn't one room's
+        out["area_sqm"] = None
+        for m in re.finditer(r"([\d][\d,]*(?:\.\d+)?)\s*(sq\.?\s*ft\.?|sqft|square\s*f(?:ee|oo)t|sft|ft2|ft²|sq\.?\s*f(?:ee|oo)t|sq\.?\s*m\b|sqm|m2|m²|square\s*met(?:er|re)s?)", t):
+            if m.span() not in room_spans:
+                val = float(m.group(1).replace(",", ""))
+                out["area_sqm"] = val * 0.092903 if re.search(r"f(?:t|ee|oo)", m.group(2)) else val
+                break
     return out
+
+
+# rooms a brief may ask for on top of the usual ones: (words, kind it is drawn as, name, m2)
+EXTRA_ROOMS = [
+    (r"\bhome\s+gym\b|\bgym(?:nasium)?\b|fitness\s+room|workout\s+room|exercise\s+room|yoga\s+room", "study", "Home Gym", 14.0),
+    (r"home\s+theat(?:re|er)|media\s+room|movie\s+room|cinema\s+room|screening\s+room", "study", "Home Theatre", 18.0),
+    (r"\blibrary\b|reading\s+room", "study", "Library", 12.0),
+    (r"\bhome\s+office\b|\bwork\s+from\s+home\s+(?:room|office)|\boffice\s+room\b", "study", "Home Office", 11.0),
+    (r"games?\s+room|play\s?room|rumpus\s+room|recreation\s+room|billiards?\s+room|pool\s+table\s+room", "study", "Games Room", 16.0),
+    (r"family\s+(?:lounge|room|area)|tv\s+(?:lounge|room)|sitting\s+room|\blounge\b(?!\s+chairs?)|\bden\b", "lounge", "Family Lounge", 18.0),
+    (r"store\s?room|storage\s+room|\bpantry\b|box\s+room", "utility", "Store Room", 4.0),
+    (r"\blaundry\b", "utility", "Laundry", 4.5),
+    (r"servant'?s?\s+(?:room|quarters?)|staff\s+(?:room|quarters?)|maid'?s?\s+room|driver'?s?\s+room|help'?s?\s+room", "study", "Staff Room", 9.5),
+    (r"music\s+room|studio\s+room|art\s+studio|craft\s+room|hobby\s+room", "study", "Hobby Room", 11.0),
+]
+UNSUPPORTED = [(r"\bgarage\b|car\s+port|carport|car\s+parking|parking\s+for", "garage"),
+               (r"swimming\s+pool|\bpool\b(?!\s+table)", "pool"), (r"\blift\b|elevator", "lift")]
 
 
 def _clamp(v, lo, hi):
@@ -240,6 +301,8 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
 
     def area_for(kind):
         lo, default, hi = KIND_SPEC[kind][1:4]
+        if p["room_area"].get(kind):                 # the size the brief gave this room
+            return _clamp(p["room_area"][kind], lo, hi * 1.5)
         a = avg_area(kind) or default
         return _clamp(a, lo, hi)
 
@@ -258,6 +321,13 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
         wanted.append(("bathroom", area_for("bathroom")))
     for _ in range(powders):
         wanted.append(("bathroom", 3.6))    # a powder room: a small WC and basin near the living area
+    # the other rooms the brief names (gym, library, home theatre, family lounge, store ...), by name
+    extra_names = {}
+    for kind, name, area in p.get("extras") or []:
+        if kind == "lounge" and any(k == "lounge" for k, _ in wanted):
+            continue
+        extra_names[len(wanted)] = name
+        wanted.append((kind, area))
 
     tight = False
     target = p["area_sqm"] or (llm_total_sqm if llm_total_sqm and llm_total_sqm > 0 else None)
@@ -270,8 +340,10 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
         # bathrooms stay bathroom-sized in a big house; the other rooms take up the area
         baths_m2 = [_clamp(a * (0.75 + target / 600), 5.0, 8.5) if kind == "bathroom" and a > 4 else a
                     for kind, a in wanted]
-        fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if kind == "bathroom")
-        base = sum(a for kind, a in wanted if kind != "bathroom")
+        sized = set(p["room_area"])            # rooms the brief gave a size keep it
+        keep = lambda kind: kind == "bathroom" or kind in sized  # noqa: E731
+        fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if keep(kind))
+        base = sum(a for kind, a in wanted if not keep(kind)) or 1.0
         # the area people quote is what they will see added up: the rooms (and the passage), not the walls
         circulation = 0.06 if beds >= 2 else 0.0
         natural = sum(baths_m2) + (CLOSET_ALLOWANCE if baths >= 2 or beds <= 1 else 0)
@@ -280,13 +352,13 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
             # a small brief: bathrooms and rooms go down towards the building-code minimums instead of
             # the house coming out a fifth bigger than asked
             baths_m2 = [_clamp(b * 0.75, 3.6, b) if kind == "bathroom" else b for (kind, _), b in zip(wanted, baths_m2)]
-            fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if kind == "bathroom")
+            fixed = sum(b for (kind, _), b in zip(wanted, baths_m2) if keep(kind))
         s = _clamp((target * (0.97 - circulation) - fixed) / base, 0.45, 3.2)
         scaled = []
         for (kind, a), b in zip(wanted, baths_m2):
             lo, _, hi = KIND_SPEC[kind][1:4]
             floor_ = max(NBC_MIN.get(kind, lo * 0.7), lo * (0.7 if tight else 0.9))
-            scaled.append((kind, b if kind == "bathroom" else _clamp(a * s, floor_, hi * (1.25 if s < 1.4 else 1.7))))
+            scaled.append((kind, b if keep(kind) else _clamp(a * s, floor_, hi * (1.25 if s < 1.4 else 1.7))))
         wanted = scaled
 
     if p["pooja"]:
@@ -295,9 +367,13 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
     bed_i = 0
     bath_i = 0
     ensuite_for_master = baths >= 2 or beds <= 1
-    closet_room = ensuite_for_master and not (target and tight)
+    closet_room = (ensuite_for_master and not (target and tight)) or p.get("walk_in", False)
     kids_left, guest_left = (p["kids"] or 0), int(p["guest_bedroom"])
-    for kind, area in wanted:
+    for idx, (kind, area) in enumerate(wanted):
+        if idx in extra_names:
+            label = extra_names[idx]
+            rooms.append(Room(id=f"r{len(rooms)}", kind=kind, name=label, area=float(area), row=KIND_SPEC[kind][5]))
+            continue
         if kind == "pooja":
             rooms.append(Room(id=f"r{len(rooms)}", kind="utility", name="Pooja Room", area=float(area), row="public"))
             continue
@@ -318,6 +394,10 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
 
         elif kind == "master_bedroom":
             name = "Master Bedroom" if beds > 1 else "Bedroom"
+        elif kind == "study" and p.get("study_name"):
+            name = p["study_name"]
+        elif kind == "utility" and re.search(r"\blaundry\b", (prompt or "").lower()):
+            name = "Utility & Laundry" if re.search(r"\butility\b", (prompt or "").lower()) else "Laundry"
         elif kind == "bathroom":
             bath_i += 1
             if bath_i > baths:
@@ -331,6 +411,13 @@ def build_program(llm_rooms, llm_total_sqm, prompt: str, max_sqm: float | None =
             area = min(KIND_SPEC["bathroom"][3], area * 1.25)      # the master's own bath is the big one
         rooms.append(Room(id=f"r{len(rooms)}", kind=kind, name=name, area=float(area),
                           row=row, ensuite=ensuite))
+    if p.get("ensuite_all"):
+        # "every bedroom with an attached bath": one common bathroom to each other bedroom, entered from it
+        others = [r for r in rooms if r.kind == "bedroom"]
+        commons = [r for r in rooms if r.kind == "bathroom" and not r.ensuite and r.name != "Powder Room"]
+        for i, (bed, bath) in enumerate(zip(others, commons)):
+            bath.attached = bed.id
+            bath.name = "Attached Bath" if len(others) == 1 else f"Attached Bath {i + 2}"
     for r in rooms:
         if r.kind == "master_bedroom":
             if closet_room:
@@ -830,6 +917,8 @@ class Layout:
     def connect(self):
         rooms = self.rooms
         by_kind = lambda k: [r for r in rooms if r.kind == k]  # noqa: E731
+        by_id = {r.id: r for r in rooms}
+        owned = lambda r: bool(getattr(r, "attached", "")) and r.attached in by_id  # noqa: E731
         living = by_kind("living")[0]
         dining = (by_kind("dining") or [None])[0]
         kitchen = (by_kind("kitchen") or [None])[0]
@@ -851,7 +940,7 @@ class Layout:
                 if o and self._adjacent(lounge, o):
                     edges.append((o, lounge, "open"))
             for r in rooms:
-                if r.row == "private" and not r.ensuite and self._adjacent(lounge, r):
+                if r.row == "private" and not r.ensuite and not owned(r) and self._adjacent(lounge, r):
                     edges.append((lounge, r, "door"))
         if utility and kitchen and self._adjacent(utility, kitchen):
             edges.append((utility, kitchen, "door"))
@@ -860,8 +949,11 @@ class Layout:
             if dining and not self._adjacent(hall, living):
                 edges.append((hall, dining, "door"))
             for r in rooms:
-                if r.row == "private" and not r.ensuite:
+                if r.row == "private" and not r.ensuite and not owned(r):
                     edges.append((hall, r, "door"))
+        for r in rooms:
+            if owned(r) and self._adjacent(by_id[r.attached], r):
+                edges.append((by_id[r.attached], r, "door"))
         if master:
             closet = next((r for r in rooms if r.kind == "closet"), None)
             for r in rooms:
@@ -900,6 +992,8 @@ class Layout:
             for r in missing:
                 if r.ensuite and master and master.id not in seen:
                     continue            # an ensuite is reached through its master, once that is reachable
+                if owned(r) and by_id[r.attached].id not in seen:
+                    continue            # so is a bedroom's attached bath, through its bedroom
                 if r.row == "private":
                     through_ok = {"hallway": 3, "lounge": 3, "living": 2, "dining": 1}
                 else:
@@ -913,6 +1007,8 @@ class Layout:
                             prio = through_ok[o.kind]
                         elif r.ensuite and o.kind in ("master_bedroom", "closet"):
                             prio = 0
+                        elif owned(r) and o.id == r.attached:
+                            prio = 4
                         elif r.row == "private" and o.row == "private" and o.kind != "bathroom":
                             prio = -1
                         else:

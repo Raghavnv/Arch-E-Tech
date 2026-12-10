@@ -244,6 +244,17 @@ ANCHORS = {"dining": ("living",), "kitchen": ("dining", "living"), "utility": ("
 DAY_ORDER = ("dining", "kitchen", "utility", "lounge", "study", "bathroom")
 
 
+def _anchor_kinds(room):
+    """The rooms this one may grow from: a pooja room off the living / dining room, a store off the
+    kitchen or dining room, so a brief with all three small rooms doesn't crowd them onto the kitchen."""
+    name = (room.name or "").lower()
+    if room.kind == "utility" and "pooja" in name:
+        return ("living", "dining")
+    if room.kind == "utility" and "store" in name:
+        return ("kitchen", "dining")
+    return ANCHORS.get(room.kind, ("living",))
+
+
 def _attach(anchor, side, room, along, depth, align, rng):
     """A box for `room` against `side` of the anchor box; along runs along that side."""
     _, x, y, w, h = anchor
@@ -273,7 +284,7 @@ def day_zone(rooms, rng, s):
         boxes = [[living, 0, 0, lw, lh]]
         for room in order:
             for _try in range(12):
-                anchors = [b for b in boxes if b[0].kind in ANCHORS.get(room.kind, ("living",))] or boxes[:1]
+                anchors = [b for b in boxes if b[0].kind in _anchor_kinds(room)] or boxes[:1]
                 anchor = rng.choice(anchors)
                 side = rng.choice("NSEW")
                 span = anchor[3] if side in "NS" else anchor[4]
@@ -324,7 +335,9 @@ def _group_units(program, rng):
     master = next((r for r in program if r.kind == "master_bedroom"), None)
     ensuite = next((r for r in program if r.kind == "bathroom" and r.ensuite), None)
     beds = [r for r in program if r.kind == "bedroom"]
-    baths = [r for r in program if r.kind == "bathroom" and not r.ensuite]
+    bed_ids = {b.id for b in beds}
+    own = {b.attached: b for b in program if b.kind == "bathroom" and getattr(b, "attached", "") in bed_ids}
+    baths = [r for r in program if r.kind == "bathroom" and not r.ensuite and r not in own.values()]
     study = [r for r in program if r.kind == "study"]
     rng.shuffle(beds)
 
@@ -338,7 +351,7 @@ def _group_units(program, rng):
         k = rng.choice((2, 2, 3))
     groups = [[] for _ in range(k)]
     for i, b in enumerate(beds):
-        groups[i % k].append([b])
+        groups[i % k].append([b] + ([own[b.id]] if b.id in own else []))     # a bedroom with its own bath
 
     zones = []
     if master:
@@ -659,14 +672,16 @@ def _compact_candidate(program, rng, W, D):
     master = by("master_bedroom")
     ensuite = [r for r in program if r.kind == "bathroom" and r.ensuite]
     beds, study = by("bedroom"), by("study")
-    baths = [r for r in program if r.kind == "bathroom" and not r.ensuite]
+    bed_ids = {b.id for b in beds}
+    own = {b.attached: b for b in program if b.kind == "bathroom" and getattr(b, "attached", "") in bed_ids}
+    baths = [r for r in program if r.kind == "bathroom" and not r.ensuite and r not in own.values()]
     rng.shuffle(beds)
     rng.shuffle(baths)
     width = W if rng.random() < 0.7 else W - 1
     wsum = lambda rooms, depth=7: sum(_min_w(r, depth) for r in rooms)  # noqa: E731
     front = list(living) + ([] if dining else kitchen + utility)
     middle = (dining + kitchen + utility) if dining else []
-    units = ([master + ensuite] if master else []) + [[b] for b in beds] + [[st] for st in study]
+    units = ([master + ensuite] if master else []) + [[b] + ([own[b.id]] if b.id in own else []) for b in beds] + [[st] for st in study]
     rng.shuffle(units)
     # a bedroom or study beside the living room, sometimes
     if len(units) >= 2 and rng.random() < 0.5 and units[-1][0].kind != "master_bedroom" \

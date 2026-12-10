@@ -999,6 +999,17 @@ async def generate_floor_plan(payload: AIPrompt):
             res["notes"] = (res.get("notes") or []) + notes
         except ValueError as e:
             res["notes"] = (res.get("notes") or []) + [f"No basement: {e}"]
+    # what the brief asked for that a house plan doesn't draw, said rather than silently dropped
+    if isinstance(res, dict) and res.get("elements"):
+        from floorplan_builder import parse_prompt as _read_prompt
+        asked = _read_prompt(payload.prompt).get("unsupported") or []
+        said = {
+            "garage": "The garage you asked for isn't drawn inside the house: add a basement with parking (cars) or keep a car porch on the site.",
+            "pool": "The pool you asked for isn't drawn: the plan keeps the garden side open for it.",
+            "lift": "The home lift you asked for isn't drawn: keep a 1.5 x 1.5 m space beside the stairs for one.",
+        }
+        if asked:
+            res["notes"] = (res.get("notes") or []) + [said[w] for w in asked if w in said and not (w == "garage" and payload.basement)]
     # furnished afresh from the varied sets (each room a different arrangement), then nothing left
     # standing in a doorway
     if isinstance(res, dict) and res.get("elements"):
