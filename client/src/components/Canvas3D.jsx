@@ -18,8 +18,7 @@ import { DetailedFurniture, DETAILED_TYPES } from './FurnitureModels';
 import { kitchenFittings } from '../utils/kitchenFittings';
 import StillRender from './StillRender';
 const BUILTIN_TYPES = { furniture_bed: 1, furniture_sofa: 1, furniture_table: 1, furniture_armchair: 1, furniture_bathtub: 1, furniture_vanity: 1, furniture_kitchen: 1, furniture_plant: 1 };
-import { EffectComposer, N8AO, Bloom, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
-import { ToneMappingMode } from 'postprocessing';
+import PostFX from './PostFX';
 import { usePBR, useSharedPBR, floorPBR, preloadPBR } from '../utils/pbr';
 
 const SCALE = 0.05; // 1 unit in 2D (px) = 0.05m in 3D (e.g. 100px = 5m)
@@ -1820,7 +1819,7 @@ export default function Canvas3D({
       <Canvas
         key={glKey}
         dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isDay ? 1.08 : 0.9 }}
+        gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: isDay ? 1.0 : 0.85 }}
         camera={{
           // the orbit camera stands back in proportion to the house, so small and large plans both fill the view
           position: walkthroughMode ? [bounds.centerX, PLAYER_HEIGHT, bounds.maxZ + 4]
@@ -1934,17 +1933,7 @@ export default function Canvas3D({
         {still && <StillRender finishNow={!!still.finish} onProgress={(p) => setStill(s => (s ? { ...s, p } : s))}
           onDone={(url) => { setStill(null); setStillImage(url); }}
           onFail={(e) => { console.error('Still render failed', e); setStill(null); setStillError('This graphics card could not render the still. Try Photo Render instead.'); }} />}
-        {quality !== 'fast' && !still && (
-          <EffectComposer multisampling={0} enableNormalPass={false}>
-            {/* soft shadow where surfaces meet: furniture sits on the floor, corners darken */}
-            <N8AO aoRadius={0.6} distanceFalloff={0.5} intensity={quality === 'high' ? 2.4 : 1.8} halfRes={quality !== 'high'}
-              quality={quality === 'high' ? 'medium' : 'performance'} color="#1a140f" />
-            <Bloom intensity={0.22} luminanceThreshold={0.9} luminanceSmoothing={0.2} mipmapBlur />
-            <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-            <SMAA />
-            {quality === 'high' && <Vignette offset={0.35} darkness={0.35} />}
-          </EffectComposer>
-        )}
+        {!still && <PostFX quality={quality} night={!isDay} />}
       </Canvas>
 
       {walkthroughMode && <LevelWatch walk={walk} pose={pose} onLevel={setWalkLevel} />}

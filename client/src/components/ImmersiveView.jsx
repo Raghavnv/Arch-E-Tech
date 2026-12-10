@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Sky, Stars } from '@react-three/drei';
 import SafeEnvironment from './SafeEnvironment';
+import PostFX from './PostFX';
 import { ArrowLeft, Footprints } from 'lucide-react';
 import { HouseModel, PLAN_SCALE, FirstPersonPlayer, useProcessedArchitecture } from './Canvas3D';
 import { footprint, slabPieces } from '../utils/roofShape';
@@ -18,7 +19,16 @@ import { registerMaterials } from '../utils/materialScan';
  */
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-export const PLINTH = 0.45;           // the house sits on a raised plinth, like most Indian homes
+export const PLINTH = 0.45;
+
+/** Says when the scene has drawn its first frame (it may first wait on textures and the sky). */
+function FirstFrame({ onReady }) {
+  const done = useRef(false);
+  useFrame(() => {
+    if (!done.current) { done.current = true; onReady(); }
+  });
+  return null;
+}           // the house sits on a raised plinth, like most Indian homes
 
 export const TIMES = {
   morning: { label: 'Morning', sun: [60, 25, 40], light: 1.5, sunColor: '#ffe2c0', hemi: 0.55, fog: '#d9dfe4', day: true },
@@ -587,6 +597,10 @@ export default function ImmersiveView() {
   const [walking, setWalking] = useState(false);
   const [facade, setFacade] = useState(null);
   const [locked, setLocked] = useState(false);
+  const [shown, setShown] = useState('');           // the scene key whose first frame has been drawn
+  // the same picture quality as the studio's 3D view (High, Balanced, Fast), remembered there
+  const [quality, setQuality] = useState(() => { try { return localStorage.getItem('studio_3d_quality') || 'high'; } catch { return 'high'; } });
+  useEffect(() => { try { localStorage.setItem('studio_3d_quality', quality); } catch { /* private mode */ } }, [quality]);
 
   // the whole house (every floor) from the project; the last Studio state as a fallback
   useEffect(() => {
@@ -620,7 +634,8 @@ export default function ImmersiveView() {
         </div>
       ) : (
         // standing on the road, a little to one side, looking across at the house
-        <Canvas key={walking ? 'walk' : 'look'} shadows camera={{ position: [Math.max(6, site.W * 0.5), 5 + site.W * 0.08, site.D / 2 + 12 + Math.max(site.W, site.D) * 0.45], fov: walking ? 72 : 50, near: walking ? 0.05 : 0.3, far: 600 }}>
+        <Canvas key={walking ? 'walk' : 'look'} shadows="soft" dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
+          gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: t.day ? 1.0 : 0.85 }} camera={{ position: [Math.max(6, site.W * 0.5), 5 + site.W * 0.08, site.D / 2 + 12 + Math.max(site.W, site.D) * 0.45], fov: walking ? 72 : 50, near: walking ? 0.05 : 0.3, far: 600 }}>
           <color attach="background" args={[t.day ? fogColor : '#0b1020']} />
           <fog attach="fog" args={[fogColor, overcast ? 35 : 55, overcast ? 140 : 210]} />
           {t.day && (
@@ -634,10 +649,11 @@ export default function ImmersiveView() {
             intensity={overcast ? t.light * 0.35 : t.light}
             color={t.sunColor}
             castShadow
-            shadow-mapSize={[2048, 2048]}
+            shadow-mapSize={quality === 'high' ? [4096, 4096] : [2048, 2048]}
             shadow-camera-left={-45} shadow-camera-right={45} shadow-camera-top={45} shadow-camera-bottom={-45}
             shadow-camera-far={260}
-            shadow-bias={-0.0004}
+            shadow-bias={-0.0003}
+            shadow-normalBias={0.03}
           />
           {/* soft reflections for glass and surfaces; the sky itself is drawn by <Sky> */}
           <SafeEnvironment preset={t.day ? 'city' : 'night'} environmentIntensity={t.day ? 0.45 : 0.25} />
@@ -648,7 +664,15 @@ export default function ImmersiveView() {
           {walking
             ? <StreetWalk site={site} setting={setting} elements={elements} onLockChange={setLocked} />
             : <OrbitControls makeDefault target={[0, 3, 0]} maxPolarAngle={Math.PI / 2 - 0.06} minDistance={6} maxDistance={95} enableDamping dampingFactor={0.06} />}
+          <PostFX quality={quality} exterior night={!t.day} />
+          <FirstFrame onReady={() => setShown(walking ? 'walk' : 'look')} />
         </Canvas>
+      )}
+      {site && shown !== (walking ? 'walk' : 'look') && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-950 text-sm text-zinc-400">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-200" />
+          Setting the scene: the house, the street, the light…
+        </div>
       )}
 
       {/* header */}
@@ -695,6 +719,7 @@ export default function ImmersiveView() {
           ['Time', TIMES, time, setTime],
           ['Weather', WEATHER, weather, setWeather],
           ['Roof', { flat: 'Flat', pitched: 'Pitched' }, roofStyle, setRoofStyle],
+          ['Quality', { high: 'High', balanced: 'Balanced', fast: 'Fast' }, quality, setQuality],
         ].map(([label, options, value, set]) => (
           <div key={label} className="flex items-center gap-2">
             <span className="font-mono text-[10px] tracking-[0.2em] text-white/50">{label.toUpperCase()}</span>
