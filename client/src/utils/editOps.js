@@ -9,7 +9,9 @@ import { DESIGN_STYLES, applyDesignStyle, roomsAlong, setSideRange } from './des
  * and answers finishes as "client ops", which are applied here with the same tools the finishes panel uses:
  *   paint_walls   { rooms: [ids] | 'all', material, isColor, feature }   every inside face of those rooms, or one accent wall
  *   set_floor     { rooms, finish }                set_ceiling { rooms, style?, light? }
- *   set_windows   { rooms, frame?, treatment?, fabric? }   apply_style { style }   set_exterior { paint?, roof?, roofStyle?, railing? }
+ *   set_windows   { rooms, frame?, treatment?, fabric? }   apply_style { style, rooms? }   set_exterior { paint?, roof?, roofStyle?, railing? }
+ *   paint_walls.where   'bed' | 'tv' | 'sofa' | 'desk' | 'dining': the accent wall is the one behind that piece
+ *   set_ceiling.color   recolor_furniture { rooms, item: type or family, color }   remove_items { rooms, item }
  * The catalogue sent with each request lets people ask for any of these by name ("sage", "herringbone oak", "cove ceiling").
  */
 const U = 20;
@@ -29,6 +31,17 @@ export function editCatalog() {
 
 const box = (r) => ({ x0: r.left, x1: r.left + r.width, y0: r.top - r.height / 2, y1: r.top + r.height / 2 });
 const OUTDOOR = new Set(['patio', 'balcony', 'terrace', 'deck']);
+const FAMILY = {
+  bed: /^furniture_(bed|bed_queen|bed_single|bunk_bed)$/, sofa: /^furniture_(sofa|sofa2|sectional)$/, tv: /^furniture_(tv|tv_unit)$/,
+  dining: /^furniture_(table|dining4|dining8|dining_round)$/, wardrobe: /^furniture_wardrobe/, desk: /^furniture_(desk|kids_desk)$/,
+};
+const matches = (type, item) => type === item || type === `furniture_${item}` || !!FAMILY[item]?.test(type);
+/** Centre of a piece of furniture: left/top is the start of its centre line, width runs along its angle. */
+function centreOf(e) {
+  const a = ((e.angle || 0) * Math.PI) / 180;
+  return { x: e.left + (e.width / 2) * Math.cos(a), y: e.top + (e.width / 2) * Math.sin(a) };
+}
+const inRoom = (e, r) => { const b = box(r), p = centreOf(e); return (e.floor || 1) === (r.floor || 1) && p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1; };
 
 function windowRoom(w, rooms) {
   const a = ((w.angle || 0) * Math.PI) / 180, mx = w.left + (w.width / 2) * Math.cos(a), my = w.top + (w.width / 2) * Math.sin(a);
@@ -50,14 +63,24 @@ export function applyClientOps(elements, ops) {
     if (op.do === 'paint_walls' && op.material) {
       const finish = { material: op.material, isColor: !!op.isColor };
       if (op.feature) {
-        // one accent wall per room: its longest stretch of wall, preferring one with no window
+        // one accent wall per room: the one behind the piece named (bed head, TV, sofa), else its longest stretch
         const plan = new Map();
         for (const r of picked) {
           let best = null;
+          const piece = op.where ? els.filter(e => e.type?.startsWith('furniture_') && matches(e.type, op.where) && inRoom(e, r))
+            .sort((a, b) => b.width * b.height - a.width * a.height)[0] : null;
+          const at = piece && centreOf(piece);
           els.filter(w => w.type === 'wall' && (w.floor || 1) === (r.floor || 1)).forEach(w => {
             roomsAlong(w, [r]).forEach(seg => {
               const L = seg.to - seg.from;
-              if (!best || L > best.L) best = { id: w.id, seg, L };
+              let score = L;
+              if (at) {
+                const a = ((w.angle || 0) * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
+                const along = ((at.x - w.left) * ux + (at.y - w.top) * uy) / U, off = Math.abs((at.x - w.left) * -uy + (at.y - w.top) * ux) / U;
+                const beside = along > seg.from - 0.2 && along < seg.to + 0.2;
+                score = beside ? 100 - off : -100 + L;
+              }
+              if (!best || score > best.score) best = { id: w.id, seg, score };
             });
           });
           if (best) plan.set(best.id, [...(plan.get(best.id) || []), best.seg]);
@@ -76,8 +99,13 @@ export function applyClientOps(elements, ops) {
       els = els.map(e => {
         if (!ids.has(e.id) || OUTDOOR.has(e.kind)) return e;
         const now = e.ceiling || { style: 'plain', light: 'flush', color: '#f3f1ed' };
-        return { ...e, ceiling: { ...now, ...(op.style ? { style: op.style } : {}), ...(op.light ? { light: op.light } : {}) } };
+        return { ...e, ceiling: { ...now, ...(op.style ? { style: op.style } : {}), ...(op.light ? { light: op.light } : {}), ...(op.color ? { color: op.color } : {}) } };
       });
+    } else if (op.do === 'recolor_furniture' && op.item && op.color) {
+      els = els.map(e => (e.type?.startsWith('furniture_') && matches(e.type, op.item) && picked.some(r => inRoom(e, r)) ? { ...e, color: op.color } : e));
+    } else if (op.do === 'remove_items' && op.item) {
+      const scope = op.rooms === 'all' ? rooms : picked;
+      els = els.filter(e => !(e.type?.startsWith('furniture_') && matches(e.type, op.item) && scope.some(r => inRoom(e, r))));
     } else if (op.do === 'set_windows') {
       const patch = {};
       if (op.frame) patch.frame = op.frame;
@@ -86,7 +114,7 @@ export function applyClientOps(elements, ops) {
       els = els.map(w => (w.type === 'window' && ids.has(windowRoom(w, picked)?.id) ? { ...w, ...patch } : w));
     } else if (op.do === 'apply_style') {
       const style = DESIGN_STYLES.find(s => s.id === op.style);
-      if (style) els = applyDesignStyle(els, style).elements;
+      if (style) els = applyDesignStyle(els, style, { walls: true, floors: true, ceilings: true, decor: true, ...(Array.isArray(op.rooms) ? { only: op.rooms } : {}) }).elements;
     } else if (op.do === 'set_exterior') {
       exterior = { ...(exterior || {}) };
       if (op.paint) exterior.paint = op.paint;

@@ -337,6 +337,20 @@ Worked out from the drawing for an ordinary RCC-frame house with brick walls (23
 - A build schedule, phase by phase and floor by floor (foundation, frame and slab curing, walls, services, plaster, flooring, finishes, painting), with each phase's cost.
 - Download everything as CSV. It's an estimate for planning and budgeting; footings and steel must come from a structural engineer.
 
+### AI Interior Designer
+
+Describe the interior in your own words and every room is designed to it. The brief reader
+(`backend/interior_brief.py`) splits a brief into requirements and reads every detail of each:
+which rooms it means ("everywhere except the bathrooms, which get terrazzo", "upstairs", "the kids' room",
+"the kitchen and dining room"), colours with their shades ("deep navy", "dusty pink", `#7a8f6e`), what each
+colour or material is for (walls, the one accent wall and where it goes: behind the bed, the TV or the sofa,
+the ceiling, curtains, frames, a sofa's upholstery), floor, wall and ceiling materials, light fittings,
+sheers versus curtains and their fabric, furniture to add, recolour or take out ("no rugs anywhere"),
+a style for the house or for one room, and the exterior. The result is a checklist: each requirement is
+marked done, done in part or not done, with the reason (a room the plan doesn't have is named, never
+guessed). With `GROQ_API_KEY` set the AI reads the brief first; the reader is the fallback, and AI Edit
+uses it for finishes too. Endpoint: `POST /api/ai/interior-design`.
+
 ### Blender Studio
 Studio → See it → **Blender Studio** builds the house in [Blender](https://www.blender.org) (free, open source) and
 renders it with path tracing (Cycles) for stills and Eevee for films:

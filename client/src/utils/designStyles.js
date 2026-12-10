@@ -216,7 +216,12 @@ function decorate(room, style, furniture, doors, windows, walls = []) {
  * Returns { elements, summary } where summary counts what was done.
  */
 export function applyDesignStyle(elements, style, parts = { walls: true, floors: true, ceilings: true, decor: true }) {
-  const els = elements.filter(e => !(parts.decor && e.decor));           // the last style's decor goes
+  // parts.only: style just these rooms (ids) and leave the rest of the house, and its outside, as it is
+  const only = parts.only ? new Set(parts.only) : null;
+  const inScope = (r) => !only || (r && only.has(r.id));
+  const allRooms = elements.filter(e => e.type === 'room');
+  const centreIn = (e) => { const q = rectOf(e), cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2; return allRooms.find(r => (r.floor || 1) === (e.floor || 1) && cx > box(r).x0 && cx < box(r).x1 && cy > box(r).y0 && cy < box(r).y1); };
+  const els = elements.filter(e => !(parts.decor && e.decor && (!only || inScope(centreIn(e)))));   // the last style's decor goes
   const rooms = els.filter(e => e.type === 'room');
   const byFloor = (f) => rooms.filter(r => (r.floor || 1) === f);
   const summary = { rooms: 0, walls: 0, decor: 0 };
@@ -224,7 +229,7 @@ export function applyDesignStyle(elements, style, parts = { walls: true, floors:
   const featureFor = new Map();
   if (parts.walls) {
     for (const r of rooms) {
-      if (!style.feature[r.kind]) continue;
+      if (!style.feature[r.kind] || !inScope(r)) continue;
       let best = null;
       els.filter(e => e.type === 'wall' && (e.floor || 1) === (r.floor || 1)).forEach(w => {
         roomsAlong(w, [r]).forEach(seg => {
@@ -247,11 +252,13 @@ export function applyDesignStyle(elements, style, parts = { walls: true, floors:
   let out = els.map(e => {
     if (e.type === 'window' && parts.decor && style.windows) {
       const r = roomOfWindow(e);
+      if (only && !inScope(r)) return e;
       const kind = r?.kind;
       const treatment = ['bathroom', 'utility', 'kitchen'].includes(kind) ? 'blinds' : ['study'].includes(kind) ? 'roman' : kind ? (style.id === 'scandi' || style.id === 'modern' ? 'sheer' : 'curtains') : 'none';
       return { ...e, frame: style.windows.frame, treatment, fabric: ['blinds'].includes(treatment) ? '#e6e2da' : style.windows.fabric };
     }
     if (e.type === 'room') {
+      if (!inScope(e)) return e;
       summary.rooms += 1;
       const next = { ...e };
       if (parts.floors) { const fl = pick(style.floors, e.kind); if (fl) next.flooring = fl; }
@@ -263,8 +270,8 @@ export function applyDesignStyle(elements, style, parts = { walls: true, floors:
     }
     if (e.type === 'wall' && parts.walls) {
       summary.walls += 1;
-      let w = { ...e, material: style.exterior, isColor: true, sides: undefined };   // the outside of the house
-      roomsAlong(e, byFloor(e.floor || 1)).forEach(seg => {
+      let w = only ? e : { ...e, material: style.exterior, isColor: true, sides: undefined };   // the outside of the house
+      roomsAlong(e, byFloor(e.floor || 1).filter(inScope)).forEach(seg => {
         const feat = featureFor.get(seg.room.id);
         const isFeature = feat && feat.wallId === e.id && Math.abs(feat.from - seg.from) < 0.01;
         const paint = isFeature ? style.feature[seg.room.kind] : fin(pick(style.walls, seg.room.kind) || style.walls.default);
@@ -276,7 +283,7 @@ export function applyDesignStyle(elements, style, parts = { walls: true, floors:
   });
   if (parts.decor) {
     const add = [];
-    for (const r of rooms) {
+    for (const r of rooms.filter(inScope)) {
       const f = r.floor || 1;
       const here = out.filter(e => (e.floor || 1) === f);
       const b = box(r);

@@ -682,6 +682,29 @@ def edit_plan(req: PlanEditRequest):
         raise HTTPException(status_code=502, detail="The AI service didn't answer. Try again in a moment.")
 
 
+class InteriorDesignRequest(BaseModel):
+    brief: str
+    elements: list
+    selected: list[str] = []
+    floor: int = 1
+    catalog: dict | None = None
+    furnish_empty: bool = True     # furnish rooms that have nothing in them before reading the brief
+
+
+@app.post("/api/ai/interior-design")
+def interior_design(req: InteriorDesignRequest):
+    """Design the whole interior from a written brief; every requirement comes back with what was done about it."""
+    import interior_brief
+    import plan_editor
+    if len(req.brief) > 6000:
+        raise HTTPException(status_code=400, detail="That brief is very long: keep it under 6,000 characters.")
+    try:
+        return interior_brief.design(req.brief, req.elements, req.floor, req.selected, req.catalog,
+                                     os.getenv("GROQ_API_KEY"), req.furnish_empty)
+    except plan_editor.EditError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 def _design_layout(prompt, program, style, rng, wishes, use_llm=True, budget_s=2.0, gen_program=None, site=None):
     """One floor. The procedural generator comes first: it gives a different house almost every time.
     If it finds nothing sound, the LLM designs one from reference houses; then a reshaped reference;

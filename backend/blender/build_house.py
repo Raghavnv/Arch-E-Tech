@@ -883,7 +883,7 @@ def build_ceilings_and_lights(S, night=False):
         style = ce.get("style") or "plain"
         warm = "#ffd3a1"
         # a false-ceiling band with a hidden LED cove round the room
-        if style in ("cove", "tray", "peripheral", "backlit", "pop_round", "round") and min(w, d) > 2.2:
+        if style in ("cove", "tray", "peripheral", "backlit", "pop", "pop_round", "round") and min(w, d) > 2.2:
             band, drop = min(0.6, min(w, d) * 0.18), 0.18
             for name, (bx0, by0, bx1, by1) in {
                 "N": (x0, y0, x1, y0 + band), "S": (x0, y1 - band, x1, y1),
@@ -897,14 +897,14 @@ def build_ceilings_and_lights(S, night=False):
                 bc = P((bx0 + bx1) / 2, (by0 + by1) / 2, z - drop + 0.02)
                 box_object(f"LED {r['name']} {name}", bc.x, bc.y, bc.z, bx1 - bx0, by1 - by0, 0.01,
                            mat_emit(warm, 6 if not night else 14), collection="Lights", shadow=False)
-        elif style in ("slats", "wood_slats", "wave", "wood_wave", "wooden"):
+        elif style in ("wood", "slats", "wood_slats", "wave", "wood_wave", "wooden"):
             n = int(w / 0.12)
             for k in range(n):
                 sx = x0 + 0.06 + k * 0.12
                 bc = P(sx, (y0 + y1) / 2, z - 0.04)
                 box_object(f"Slat {r['name']} {k}", bc.x, bc.y, bc.z, 0.05, d - 0.1, 0.06, mat_wood("#9a6a3e", 0.5),
                            collection="Ceilings")
-        elif style in ("beams", "coffered", "wood_coffers"):
+        elif style in ("beams", "coffered", "coffered_wood", "wood_coffers"):
             for k in range(1, max(2, int(w / 1.2))):
                 sx = x0 + w * k / max(2, int(w / 1.2))
                 bc = P(sx, (y0 + y1) / 2, z - 0.1)

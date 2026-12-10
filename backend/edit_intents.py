@@ -65,6 +65,22 @@ FURNITURE_WORDS = [
     (r"plants?", "furniture_plant"), (r"floor\s+lamp|lamp", "furniture_floor_lamp"), (r"wall\s+art|painting|artwork|frame", "furniture_wall_art"),
     (r"mirror", "furniture_mirror"),
 ]
+EXTRA_FURNITURE = [  # more ways people name pieces; read before the list above
+    (r"reading\s+chairs?|accent\s+chairs?|lounge\s+chairs?|occasional\s+chairs?|chaise(?:\s+longue)?|wingback", "furniture_armchair"),
+    (r"(?:6|six)[\s-]*seat(?:er|s)?\s+(?:dining\s+)?(?:table)?|dining\s+table\s+for\s+(?:6|six)", "furniture_table"),
+    (r"(?:8|eight)[\s-]*seat(?:er|s)?\s+(?:dining\s+)?(?:table)?|dining\s+table\s+for\s+(?:8|eight)", "furniture_dining8"),
+    (r"(?:4|four)[\s-]*seat(?:er|s)?\s+(?:dining\s+)?(?:table)?|dining\s+table\s+for\s+(?:4|four)", "furniture_dining4"),
+    (r"(?:3|three)[\s-]*seat(?:er)?\s+sofa", "furniture_sofa"), (r"bench(?:es)?", "furniture_bench"),
+    (r"house\s?plants?|indoor\s+plants?|potted\s+plants?|greenery|fiddle[\s-]leaf\s+figs?|monsteras?|olive\s+trees?|palms?\s+in\s+pots?", "furniture_plant"),
+    (r"artworks?|art\s+pieces?|prints?|canvas(?:es)?|gallery\s+wall", "furniture_wall_art"),
+    (r"study\s+(?:table|desk)|writing\s+desk|work\s?desk", "furniture_desk"), (r"kids?'?\s+desk", "furniture_kids_desk"),
+    (r"toy\s+(?:storage|chest|box)", "furniture_toy_storage"), (r"dining\s+chairs?", "furniture_chair"),
+    (r"dining\s+table", "furniture_table"), (r"kitchen\s+island", "furniture_island"), (r"office\s+chair|desk\s+chair", "furniture_office_chair"),
+    (r"garden\s+chairs?|patio\s+chairs?|outdoor\s+chairs?|outdoor\s+seating", "furniture_outdoor_chair"),
+    (r"(?:area\s+)?rugs?|carpets?|dhurries|dhurrie|kilims?", "furniture_rug"), (r"night\s?stands?|bedside\s+tables?", "furniture_bedside"),
+    (r"floor\s+lamps?|standing\s+lamps?|arc\s+lamps?|reading\s+lamps?", "furniture_floor_lamp"),
+]
+FURNITURE_WORDS = EXTRA_FURNITURE + FURNITURE_WORDS
 BASIC_COLOURS = {
     "white": "#f4f2ee", "off white": "#efe9df", "cream": "#f1e6d3", "ivory": "#f1e6d3", "beige": "#e2cfae", "sand": "#e2cfae",
     "grey": "#a7a39c", "gray": "#a7a39c", "light grey": "#cfcac2", "charcoal": "#4a4a4c", "black": "#2b2a29",

@@ -16,6 +16,7 @@ import { PLAIN_WALL } from '../utils/textureLibrary';
 import VideoTour from './VideoTour';
 import BlenderStudio from './BlenderStudio';
 import DesignStyleModal from './DesignStyleModal';
+import InteriorDesigner from './InteriorDesigner';
 import FittedModal from './FittedModal';
 import FacadeModal from './FacadeModal';
 import CompareOptions from './CompareOptions';
@@ -104,6 +105,7 @@ export default function Studio() {
   const [importOpen, setImportOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
   const [blenderOpen, setBlenderOpen] = useState(false);
+  const [interiorOpen, setInteriorOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [fittedOpen, setFittedOpen] = useState(false);
   const [exporting, setExporting] = useState(null);       // 'sheet' | 'dxf' while an export runs
@@ -1215,6 +1217,8 @@ export default function Studio() {
             onClick: () => flushSave(`/room-designer?projectId=${projectId}`) },
           { id: 'overview', icon: Play, label: 'Overview', desc: 'A presentation of the whole house', info: 'overview', disabled: !projectId,
             onClick: () => flushSave(`/overview?projectId=${projectId}`) },
+          { id: 'brief', icon: Sparkles, label: 'AI Interior Designer', desc: 'Every room designed from your own words, detail by detail', accent: true,
+            disabled: !canvasElements.some(e => e.type === 'room'), onClick: () => setInteriorOpen(true) },
           { id: 'style', icon: Palette, label: 'Design my house', desc: 'A whole interior style in one click', accent: true, disabled: !canvasElements.some(e => e.type === 'room'),
             onClick: () => setStyleOpen(true) },
           { id: 'plotmap', icon: MapPin, label: 'Plot from map', desc: 'Mark the plot on the map: size, facing, north, neighbours', disabled: !projectId,
@@ -1343,6 +1347,9 @@ export default function Studio() {
       )}
 
       {fittedOpen && <FittedModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setFittedOpen(false)} />}
+      {interiorOpen && <InteriorDesigner elements={canvasElements} floor={activeFloor} onApply={(next) => setCanvasElements(cleanElements(next))}
+        onExterior={(patch) => saveFacade({ ...DEFAULT_FACADE, ...(projectFacade || {}), ...patch })} onClose={() => setInteriorOpen(false)}
+        onSee={() => { setInteriorOpen(false); setActiveTab('3D'); if (roofStyle === 'none') setRoofStyle('flat'); }} />}
       {styleOpen && <DesignStyleModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setStyleOpen(false)}
         onSee={() => { setStyleOpen(false); setActiveTab('3D'); if (roofStyle === 'none') setRoofStyle('flat'); }} />}
       {blenderOpen && <BlenderStudio projectId={projectId} projectName={projectName} elements={canvasElements} facade={projectFacade}

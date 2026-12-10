@@ -15,6 +15,7 @@ import json
 import math
 import os
 import random
+import re
 import string
 
 PX = 20.0
@@ -245,14 +246,17 @@ Doors and windows
   {"do":"resize_door"|"resize_window","room":ID,"to":ID|"outside"?,"side":S?,"width_m":N}
   {"do":"resize_element","id":ELEMENT_ID,"width_m":N}      one particular door or window (e.g. the selected one)
 Furniture
-  {"do":"add_furniture","room":ID,"item":TYPE,"count":N?}   {"do":"remove_furniture","room":ID,"item":TYPE|null}
+  {"do":"add_furniture","room":ID,"item":TYPE,"count":N?,"color":"#hex"?,"replace":bool?}   replace = swap out the piece of the same kind
+  {"do":"remove_furniture","room":ID,"item":TYPE|null}   {"do":"remove_items","rooms":[..]|"all","item":TYPE}   (no rugs anywhere)
+  {"do":"recolor_furniture","rooms":[..],"item":TYPE or sofa|bed|dining|tv|wardrobe|desk,"color":"#hex"}   upholstery / finish colour
   {"do":"furnish_room","room":ID}   {"do":"move_furniture","id":ELEMENT_ID,"room":ID}   {"do":"rotate","id":ELEMENT_ID,"by":DEGREES}
 Finishes (rooms: a list of ids, or "all")
-  {"do":"paint_walls","rooms":[..],"material":"#hex" or a wall finish id,"isColor":bool,"feature":bool?}   feature = only one accent wall
+  {"do":"paint_walls","rooms":[..],"material":"#hex" or a wall finish id,"isColor":bool,"feature":bool?,"where":"bed|tv|sofa|desk|dining"?}
+      feature = only one accent wall; where = the wall behind that piece (bed head, TV, sofa back)
   {"do":"set_floor","rooms":[..],"finish":FLOOR_ID}
-  {"do":"set_ceiling","rooms":[..],"style":CEILING_ID?,"light":LIGHT_ID?}
+  {"do":"set_ceiling","rooms":[..],"style":CEILING_ID?,"light":LIGHT_ID?,"color":"#hex"?}
   {"do":"set_windows","rooms":[..],"frame":FRAME_ID?,"treatment":TREATMENT_ID?,"fabric":"#hex"?}
-  {"do":"apply_style","style":STYLE_ID}
+  {"do":"apply_style","style":STYLE_ID,"rooms":[..]?}   whole house, or just those rooms
   {"do":"set_exterior","paint":"#hex"?,"roof":"#hex"?,"roofStyle":"pitched|flat"?,"railing":"glass|metal|wood"?}
 Anything else, as a last resort, on one element: {"do":"raw","ops":[{"op":"update","id":ID,...}|{"op":"delete","id":ID}]}
 Tell the owner something (why a part can't be done): {"do":"say","text":"..."}
@@ -314,7 +318,7 @@ def catalog_text(catalog):
     return "\n".join(parts)
 
 
-CLIENT_OPS = {"paint_walls", "set_floor", "set_ceiling", "set_windows", "apply_style", "set_exterior"}
+CLIENT_OPS = {"paint_walls", "set_floor", "set_ceiling", "set_windows", "apply_style", "set_exterior", "recolor_furniture", "remove_items"}
 
 
 # when a piece doesn't fit, these smaller ones of the same kind are tried, in order
@@ -473,7 +477,20 @@ def run(actions, elements, active_floor=1, selected=None):
                 if not t:
                     raise pa.ActionError(f"there's no '{a.get('item')}' in the furniture catalogue")
                 n, swapped = 0, []
-                for _ in range(max(1, min(8, int(a.get("count") or 1)))):
+                before = {e["id"] for e in plan.els}
+                if a.get("replace"):
+                    # "a bunk bed" where there's a queen bed: the new piece takes the old one's place
+                    fam = _family(t)
+                    old = [e for e in plan.furniture_in(r) if fam and _family(e["type"]) == fam and e["type"] != t]
+                    if old:
+                        keep = list(plan.els)
+                        plan.remove(old)
+                        try:
+                            plan.place(r, t)
+                            n, swapped = 1, old
+                        except pa.ActionError:
+                            plan.els = keep
+                for _ in range(max(0, min(8, int(a.get("count") or 1)) - n)):
                     try:
                         plan.place(r, t)
                         n += 1
@@ -505,7 +522,12 @@ def run(actions, elements, active_floor=1, selected=None):
                                 raise
                         n += 1
                         break
-                what = 'a ' + pa.FURNITURE[t][0].lower() if n == 1 else str(n) + ' × ' + pa.FURNITURE[t][0].lower()
+                if a.get("color") and re.fullmatch(r"#[0-9a-fA-F]{6}", str(a["color"])):
+                    for e in plan.els:
+                        if e["id"] not in before and pa.is_furniture(e) and e["type"] == t:
+                            e["color"] = a["color"]
+                nm = pa.FURNITURE[t][0].lower()
+                what = ('an ' if nm[0] in 'aeiou' else 'a ') + nm if n == 1 else str(n) + ' × ' + nm
                 if swapped:
                     done.append(f"replaced the {pa.FURNITURE.get(swapped[0]['type'], ('piece',))[0].lower()} in {plan.name(r)} with {what}")
                 else:
@@ -545,6 +567,8 @@ def run(actions, elements, active_floor=1, selected=None):
                     r_ = math.radians(e["angle"])
                     e["left"], e["top"] = cx - e["width"] / 2 * math.cos(r_), cy - e["width"] / 2 * math.sin(r_)
                 done.append(f"rotated it {float(a.get('by') or 90):.0f}°")
+            elif do == "noop":
+                continue
             elif do == "say":
                 problems.append(str(a.get("text") or "")[:200])
             elif do == "raw":
@@ -569,15 +593,39 @@ def _sentence(done, problems, client, summary=None, names=None):
     for op in client:
         label = op.get("label")
         what = {"paint_walls": "walls", "set_floor": "floor", "set_ceiling": "ceiling", "set_windows": "windows",
-                "apply_style": "style", "set_exterior": "exterior"}[op["do"]]
+                "apply_style": "style", "set_exterior": "exterior", "recolor_furniture": "furniture colour",
+                "remove_items": "furniture"}[op["do"]]
         rooms = op.get("rooms")
         who = "Every room's" if rooms == "all" else ", ".join((names or {}).get(i, "the room") for i in (rooms or [])) if rooms else "The"
-        if op["do"] in ("apply_style", "set_exterior"):
+        if op["do"] == "set_exterior" or (op["do"] == "apply_style" and rooms in (None, "all")):
             who = "The house's"
         parts.append(f"{who} {what}: {label}." if label else f"Updated {who.lower()} {what}.")
     if problems:
         parts.append("Couldn't: " + "; ".join(p.rstrip(". ") for p in problems) + ".")
     return " ".join(parts) or (summary or "Nothing changed.")
+
+
+def _rules(instruction, elements, plan, active_floor, selected, catalog):
+    """The built-in reading of a request: the edit parser for the plan's shape and furniture, the brief reader
+    (interior_brief) for finishes, which reads colours, materials, feature-wall placement and room scope in
+    more detail ("everywhere except the bathrooms", "a walnut slatted wall behind the bed")."""
+    import edit_intents
+    import interior_brief
+    parsed = edit_intents.parse(instruction, plan, active_floor, selected, catalog) or []
+    try:
+        acts, reqs, _ = interior_brief.read(instruction, elements, active_floor, selected, catalog)
+    except Exception as e:                       # never let the finer reading break an edit
+        print(f"Brief reader failed on an edit: {e}")
+        return parsed
+    finishes = [{k: v for k, v in a.items() if k != "req"} for a in acts if a.get("do") in CLIENT_OPS]
+    missing = [n for r in reqs for n in r.notes if n.startswith("There's no ")]
+    if finishes or missing:
+        parsed = [a for a in parsed if a.get("do") not in CLIENT_OPS]
+        if missing:
+            # a finish for a room the plan hasn't got: say so, never paint every room instead
+            parsed = [a for a in parsed if not (a.get("do") == "say")] + [{"do": "say", "text": m} for m in dict.fromkeys(missing)]
+        parsed += finishes
+    return parsed
 
 
 def ask(instruction: str, elements: list[dict], selected: list[str], api_key: str | None,
@@ -608,7 +656,7 @@ def ask(instruction: str, elements: list[dict], selected: list[str], api_key: st
             print(f"AI edit fell back to the parser: {e}")
             actions = None
     if not actions:
-        parsed = edit_intents.parse(instruction, plan, active_floor, selected, catalog)
+        parsed = _rules(instruction, elements, plan, active_floor, selected, catalog)
         if parsed:
             actions, source = parsed, "rules"
     if not actions:
@@ -633,7 +681,7 @@ def ask(instruction: str, elements: list[dict], selected: list[str], api_key: st
             retry = json.loads(resp.choices[0].message.content or "{}").get("actions") or None
         except Exception as e:
             print(f"AI edit retry failed: {e}")
-        for alt, src in ((retry, "ai"), (edit_intents.parse(instruction, plan, active_floor, selected, catalog), "rules")):
+        for alt, src in ((retry, "ai"), (_rules(instruction, elements, plan, active_floor, selected, catalog), "rules")):
             if not alt:
                 continue
             n2, d2, p2, c2 = run(copy.deepcopy(alt), copy.deepcopy(elements), active_floor, selected)

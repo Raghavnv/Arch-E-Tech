@@ -1030,7 +1030,7 @@ class Plan:
         for e in [e for e in ranked if usable(e)] or (ranked[:1] if t not in CLEARANCE else []):
             self.els.append(e)
             return e
-        raise ActionError(f"there's no free space in {self.name(r)} for a {name.lower()}")
+        raise ActionError(f"there's no free space in {self.name(r)} for {'an' if name.lower()[0] in 'aeiou' else 'a'} {name.lower()}")
 
     def on_wall(self, e, openings=True):
         """Whether a piece has a solid stretch of wall behind it (and, with openings, no door or window
@@ -1114,7 +1114,8 @@ class Plan:
         elif types is None and kind in EXTRAS:
             pool = list(EXTRAS[kind]); self.rng.shuffle(pool)
             extras = pool
-        for t in types or DEFAULT_SET.get(kind, []):
+        # the bed goes in first: a bedroom without one isn't a bedroom, however the other pieces fit
+        for t in sorted(types or DEFAULT_SET.get(kind, []), key=lambda t: 0 if t in BED_SIZES else 1):
             # a smaller piece when the room is tight, rather than nothing
             tries = [(t, None)] + (SMALLER.get(t, []) if types is None else [])
             for t2, w in tries:

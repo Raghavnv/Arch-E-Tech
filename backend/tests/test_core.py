@@ -406,7 +406,8 @@ class FurnishTest(unittest.TestCase):
         for r in plan.rooms():
             have = {e["type"] for e in plan.furniture_in(r)}
             if r["kind"] in ("bedroom", "master_bedroom"):
-                self.assertTrue(have & set(self.pa.BED_SIZES), f"no bed in {r['name']}")
+                beds = set(self.pa.BED_SIZES) | {"furniture_bunk_bed"}     # a kids' room may get a bunk bed
+                self.assertTrue(have & beds, f"no bed in {r['name']}")
             if r["kind"] == "bathroom":
                 self.assertIn("furniture_wc", have, r["name"])
             if r["kind"] == "kitchen":
