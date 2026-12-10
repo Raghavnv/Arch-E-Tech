@@ -287,6 +287,8 @@ import plan_import  # noqa: E402  (needs the helpers above)
 import sharing  # noqa: E402
 import extras  # noqa: E402
 import options  # noqa: E402
+import blender_service  # noqa: E402
+app.include_router(blender_service.make_router(get_db, get_current_user, _owned_project))
 app.include_router(plan_import.make_router(get_db, get_current_user, _owned_project))
 app.include_router(sharing.make_router(get_db, get_current_user, _owned_project))
 app.include_router(extras.make_router(get_db, get_current_user, _owned_project))

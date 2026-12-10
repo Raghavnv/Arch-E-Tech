@@ -337,6 +337,27 @@ Worked out from the drawing for an ordinary RCC-frame house with brick walls (23
 - A build schedule, phase by phase and floor by floor (foundation, frame and slab curing, walls, services, plaster, flooring, finishes, painting), with each phase's cost.
 - Download everything as CSV. It's an estimate for planning and budgeting; footings and steel must come from a structural engineer.
 
+### Blender Studio
+Studio → See it → **Blender Studio** builds the house in [Blender](https://www.blender.org) (free, open source) and
+renders it with path tracing (Cycles) for stills and Eevee for films:
+- **Photos:** the front at eye level, an aerial view, the front at dusk with every light on, and a photographer's
+  corner view of every room (the corner that sees the most of the room, with the window to one side, clear of
+  furniture, stairs and open door leaves).
+- **Walkthrough:** from the street, through the front door and round the rooms, door to door (never through a wall),
+  looking round each main room and into bathrooms and closets from their doorways. A storyboard (8 frames, seconds to
+  make) checks the route before the film; films run the first 45 s or the whole tour.
+- **Orbit film** round the outside, and a **.blend file** with every camera to keep designing in Blender.
+- What goes in: walls with real openings, each face's finish (paint, wood, wallpaper, stone, scanned materials),
+  floors (wood planks and parquet, marble, terrazzo, tiles with grout), ceilings (cove, slats, beams) and lights,
+  windows with frames, glass, sunshades, sills and curtains, doors swung open, stairs with glass balustrades,
+  railings, furniture, parapets, steps, a path, hedges and trees with leaf-by-leaf foliage, sun and sky.
+- **Render now** runs on the server when it has Blender (`BLENDER_BIN`, or a standard install), one job at a time,
+  with progress; results appear as each finishes. **Download for Blender** gives a zip (scene, `build_house.py`,
+  textures, `render.command` / `render.bat`) to render on any computer with Blender 4.2+.
+- Code: `backend/blender/scene_logic.py` (the plan as a scene: openings, outside walls, slabs with stair holes,
+  cameras, the walkthrough route; plain Python, tested), `backend/blender/build_house.py` (runs inside Blender),
+  `backend/blender_service.py` (package, jobs), `client/src/components/BlenderStudio.jsx`.
+
 ### Photo Render
 1. Each room's base picture is **taken inside your 3D house**, framed to show as much of the room as possible: corner views, straight-on views from the middle of each wall, and for small rooms a cutaway from behind one wall (left out of the picture) are each scored on how much floor, furniture and window they get in frame, and the best one is used. So the picture is the actual room, with its real size, walls, windows and doors. "Capture all rooms" does every room at once. This needs no AI.
 2. The AI then furnishes that picture: it turns the plain 3D view into a photo, keeping the camera, walls, windows and doors where they are, and adds furniture the way your prompt and the house style describe.

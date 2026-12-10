@@ -12,7 +12,7 @@ import InfoTip from './InfoTip';
 // the groups, in order, and which features go in each (anything unlisted joins the last one)
 export const DOCK_GROUPS = [
   ['Style & interiors', ['style', 'photo', 'scan', 'fitted', 'designer', 'facade', 'garden']],
-  ['See it', ['walk', 'render', 'immersive', 'video', 'overview', 'ar']],
+  ['See it', ['blender', 'walk', 'render', 'immersive', 'video', 'overview', 'ar']],
   ['Plan & build', ['notes', 'plotmap', 'import', 'compare', 'basement', 'building', 'services', 'future']],
   ['Check', ['furniture', 'rules', 'comfort', 'solar', 'access', 'quake', 'vastu']],
   ['Cost & money', ['cost', 'budget', 'loan', 'quote', 'materials', 'trades', 'shop', 'tracker']],
@@ -23,7 +23,7 @@ export const DOCK_GROUPS = [
 const NEXT = {
   empty: ['import', 'plotmap'],
   plan: ['style', 'walk', 'cost'],
-  styled: ['render', 'walk', 'brochure'],
+  styled: ['blender', 'render', 'walk'],
 };
 
 /** Items regrouped for the dock, and the next-step cards for this stage ('empty' | 'plan' | 'styled'). */

@@ -4,7 +4,7 @@ import {
   Menu, MousePointer2, Box, Home, PenTool, LayoutTemplate, 
   Settings, Save, FileText, ChevronRight, Calculator, CheckCircle, 
   AlertTriangle, X, Maximize, Moon, StickyNote, MessageSquare, Layers, Sun, Eye, Image as ImageIcon, Sparkles, Download, ScanLine, Magnet, Wand2, Grip, Play, Wallet, Trees, PanelLeftClose, PanelLeftOpen, FileUp, Compass, Ruler, PenLine, ShieldCheck, Share2, Zap, Sofa, HardHat, Clapperboard, Smartphone, Palette, ChefHat, ClipboardList, ListChecks, Landmark, Columns3, ImagePlus, ShoppingBag, SunMedium, FileSearch, MapPin, BookOpen, Accessibility, Activity, Hammer, ArrowUpFromLine, Building2,
-  ArrowDownToLine,
+  ArrowDownToLine, Aperture,
 } from 'lucide-react';
 import Canvas2D from './Canvas2D';
 import { showAlert } from './AppDialog';
@@ -14,6 +14,7 @@ import FeatureDock, { arrangeDock } from './FeatureDock';
 import FinishesPanel from './FinishesPanel';
 import { PLAIN_WALL } from '../utils/textureLibrary';
 import VideoTour from './VideoTour';
+import BlenderStudio from './BlenderStudio';
 import DesignStyleModal from './DesignStyleModal';
 import FittedModal from './FittedModal';
 import FacadeModal from './FacadeModal';
@@ -102,6 +103,7 @@ export default function Studio() {
   const [dockOpen, setDockOpen] = useState(() => pref('studio_dock_open', true));
   const [importOpen, setImportOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
+  const [blenderOpen, setBlenderOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [fittedOpen, setFittedOpen] = useState(false);
   const [exporting, setExporting] = useState(null);       // 'sheet' | 'dxf' while an export runs
@@ -1203,6 +1205,8 @@ export default function Studio() {
             onClick: () => flushSave(projectId ? `/immersive?projectId=${projectId}` : '/immersive') },
           { id: 'ar', icon: Smartphone, label: 'View in AR', desc: 'The house on your phone camera, model or life size', disabled: !projectId,
             onClick: () => flushSave(`/ar?projectId=${projectId}`) },
+          { id: 'blender', icon: Aperture, label: 'Blender Studio', desc: 'Photoreal renders, walkthrough film, .blend', accent: true, disabled: !projectId || !canvasElements.some(e => e.type === 'room'),
+            onClick: () => setBlenderOpen(true) },
           { id: 'video', icon: Clapperboard, label: 'Video tour', desc: 'A film of the house to send', disabled: !canvasElements.some(e => e.type === 'room'),
             onClick: () => setVideoOpen(true) },
           { id: 'facade', icon: Home, label: 'Front elevation', desc: 'Exterior paint, cladding, roof, gate and lights', disabled: !canvasElements.some(e => e.type === 'room'),
@@ -1341,6 +1345,8 @@ export default function Studio() {
       {fittedOpen && <FittedModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setFittedOpen(false)} />}
       {styleOpen && <DesignStyleModal elements={canvasElements} onApply={(next) => setCanvasElements(next)} onClose={() => setStyleOpen(false)}
         onSee={() => { setStyleOpen(false); setActiveTab('3D'); if (roofStyle === 'none') setRoofStyle('flat'); }} />}
+      {blenderOpen && <BlenderStudio projectId={projectId} projectName={projectName} elements={canvasElements} facade={projectFacade}
+        site={projectSite} materials={projectMaterials} onClose={() => setBlenderOpen(false)} />}
       {videoOpen && <VideoTour projectId={projectId} elements={canvasElements} projectName={projectName} facade={projectFacade} onClose={() => setVideoOpen(false)} />}
       {compareOpen && <CompareOptions projectId={projectId} apiUrl={API_URL} elements={canvasElements} site={{ ...(projectSite || {}), north: northOf() }}
         onUse={(els) => { setCanvasElements(cleanElements(els)); setActiveFloor(1); }} onClose={() => setCompareOpen(false)} />}
