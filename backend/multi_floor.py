@@ -19,7 +19,6 @@ import uuid
 import floorplan_builder as fb
 
 STAIR_L, STAIR_W = 64, 22          # a straight flight: 3.2 m run, 1.1 m wide
-INSET = 8                          # keep the stairs this far off walls
 OPEN_GROUND = ("living", "dining", "lounge")
 OPEN_UPPER = ("lounge", "living", "dining")
 
@@ -282,32 +281,265 @@ def _railings_for(els, room):
 # --------------------------------------------------------------------------
 # Stairs
 # --------------------------------------------------------------------------
+LAST_WITH_HEAD = None
+LAND = 20                          # 1 m clear at the foot of a flight, and at its head upstairs
+OPEN_FROM = 18                     # the opening upstairs starts 0.9 m along the flight: under the slab there
+                                   # the steps are still low (2.1 m headroom with a 3.0 m ceiling)
+WALL_GAP = 4                       # a flight runs this close along a wall (its skirting and plaster)
+
+
+def _flight(box, angle):
+    """(left, top) of a flight filling `box` and climbing towards `angle` (0 east, 90 south, 180 west, 270 north)."""
+    x0, y0, x1, y1 = box
+    if angle == 0:
+        return x0, (y0 + y1) / 2
+    if angle == 180:
+        return x1, (y0 + y1) / 2
+    if angle == 90:
+        return (x0 + x1) / 2, y0
+    return (x0 + x1) / 2, y1
+
+
+def _landings(box, angle):
+    """(foot, head): the clear 1 m in front of the bottom step and beyond the top one."""
+    x0, y0, x1, y1 = box
+    if angle == 0:
+        return (x0 - LAND, y0, x0, y1), (x1, y0, x1 + LAND, y1)
+    if angle == 180:
+        return (x1, y0, x1 + LAND, y1), (x0 - LAND, y0, x0, y1)
+    if angle == 90:
+        return (x0, y0 - LAND, x1, y0), (x0, y1, x1, y1 + LAND)
+    return (x0, y1, x1, y1 + LAND), (x0, y0 - LAND, x1, y0)
+
+
+def _void(box, angle):
+    """The opening in the floor above a flight: all but its lowest 0.9 m."""
+    x0, y0, x1, y1 = box
+    if angle == 0:
+        return (x0 + OPEN_FROM, y0, x1, y1)
+    if angle == 180:
+        return (x0, y0, x1 - OPEN_FROM, y1)
+    if angle == 90:
+        return (x0, y0 + OPEN_FROM, x1, y1)
+    return (x0, y0, x1, y1 - OPEN_FROM)
+
+
 def _stair_spots(room):
-    """Candidate stair rectangles along the inside of a room's walls: (box, left, top, angle)."""
+    """Flights along the inside of a room's walls, climbing either way: [(box, left, top, angle)]. A spot
+    with no room for the landing at its foot is still offered (scored down), for a small living room."""
     x0, y0, x1, y1 = _box(room)
     spots = []
-    if x1 - x0 >= STAIR_L + 2 * INSET and y1 - y0 >= STAIR_W + 2 * INSET:
-        for y in (y0 + INSET, y1 - INSET - STAIR_W):
-            for x in range(int(x0 + INSET), int(x1 - INSET - STAIR_L) + 1, 10):
-                spots.append(((x, y, x + STAIR_L, y + STAIR_W), x, y + STAIR_W / 2, 0))
-    if y1 - y0 >= STAIR_L + 2 * INSET and x1 - x0 >= STAIR_W + 2 * INSET:
-        for x in (x0 + INSET, x1 - INSET - STAIR_W):
-            for y in range(int(y0 + INSET), int(y1 - INSET - STAIR_L) + 1, 10):
-                spots.append(((x, y, x + STAIR_W, y + STAIR_L), x + STAIR_W / 2, y, 90))
+    if x1 - x0 >= STAIR_L + 2 * WALL_GAP and y1 - y0 >= STAIR_W + 2 * WALL_GAP:
+        for y in (y0 + WALL_GAP, y1 - WALL_GAP - STAIR_W):
+            for x in range(int(x0 + WALL_GAP), int(x1 - WALL_GAP - STAIR_L) + 1, 10):
+                b = (x, y, x + STAIR_L, y + STAIR_W)
+                for a in (0, 180):
+                    spots.append((b, *_flight(b, a), a))
+    if y1 - y0 >= STAIR_L + 2 * WALL_GAP and x1 - x0 >= STAIR_W + 2 * WALL_GAP:
+        for x in (x0 + WALL_GAP, x1 - WALL_GAP - STAIR_W):
+            for y in range(int(y0 + WALL_GAP), int(y1 - WALL_GAP - STAIR_L) + 1, 10):
+                b = (x, y, x + STAIR_W, y + STAIR_L)
+                for a in (90, 270):
+                    spots.append((b, *_flight(b, a), a))
     return spots
 
 
 def _clutter(els, box) -> float:
-    """How much furniture and door swing a stair box would sit on."""
-    score = 0.0
+    """How much furniture a box would sit on."""
+    return sum(_overlap(_box(e), box) for e in els if e["type"].startswith("furniture_"))
+
+
+def _swing_box(d, b=None):
+    """Where a door's leaf sweeps, beside its opening (both sides when the plan doesn't say which)."""
+    b = b or _box(d)
+    leaf = min(d.get("width") or 18, 18) if (d.get("width") or 0) <= 24 else min((d.get("width") or 0) / 2, 18)
+    horiz = (b[2] - b[0]) >= (b[3] - b[1])
+    a = math.radians(d.get("angle") or 0)
+    side = d.get("swing")
+    # the leaf swings along the door's local y axis (-sin a, cos a) times swing
+    ny = math.cos(a) * (side or 0)
+    nx = -math.sin(a) * (side or 0)
+    if horiz:
+        y = (b[1] + b[3]) / 2
+        if side and abs(ny) > 0.5:
+            return (b[0], y, b[2], y + leaf) if ny > 0 else (b[0], y - leaf, b[2], y)
+        return (b[0], y - leaf, b[2], y + leaf)
+    x = (b[0] + b[2]) / 2
+    if side and abs(nx) > 0.5:
+        return (x, b[1], x + leaf, b[3]) if nx > 0 else (x - leaf, b[1], x, b[3])
+    return (x - leaf, b[1], x + leaf, b[3])
+
+
+APPROACH = 12                      # a door's opening stays 0.6 m clear of a flight or an opening in the floor
+
+
+def _door_hits(d, solid, landings, b=None) -> bool:
+    """A door in the way of the stairs: its leaf sweeps over the flight, the opening or a landing, or its
+    opening is within 0.6 m of the flight or the opening (a door may open onto a landing)."""
+    b = b or _box(d)
+    sw = _swing_box(d, b)
+    near = (b[0] - APPROACH, b[1] - APPROACH, b[2] + APPROACH, b[3] + APPROACH)
+    return any(_overlap(sw, k) > 4 for k in solid + landings) or any(_overlap(near, k) > 4 for k in solid)
+
+
+def _inside(b, r, tol=1.0):
+    return b[0] >= r[0] - tol and b[1] >= r[1] - tol and b[2] <= r[2] + tol and b[3] <= r[3] + tol
+
+
+def _room_around(els, b):
+    rooms = [e for e in els if e["type"] == "room"]
+    best = max(rooms, key=lambda r: _overlap(_box(r), b), default=None)
+    return best if best is not None and _overlap(_box(best), b) > 0 else None
+
+
+def _passable(els, room, block, keep) -> bool:
+    """With `block` taken out of the room, can you still walk (0.8 m wide) between every door of the room,
+    every opening into a neighbouring open room, and the points in `keep`?"""
+    G = 5
+    x0, y0, x1, y1 = _box(room)
+    nx, ny = int((x1 - x0) // G), int((y1 - y0) // G)
+    if nx < 2 or ny < 2:
+        return False
+    half = 8                                        # 0.4 m: half of a 0.8 m path
+
+    def free(i, j):
+        cx, cy = x0 + (i + 0.5) * G, y0 + (j + 0.5) * G
+        return not (block[0] - half < cx < block[2] + half and block[1] - half < cy < block[3] + half)
+
+    def cell(px, py):
+        i = min(nx - 1, max(0, int((px - x0) // G)))
+        j = min(ny - 1, max(0, int((py - y0) // G)))
+        return i, j
+
+    targets = []
     for e in els:
-        if e["type"].startswith("furniture_"):
-            score += _overlap(_box(e), box)
-        elif e["type"] == "door":
-            b = _box(e)
-            grown = (b[0] - 30, b[1] - 30, b[2] + 30, b[3] + 30)     # keep clear of the swing
-            score += 3 * _overlap(grown, box)
-    return score
+        if e["type"] != "door":
+            continue
+        b = _box(e)
+        mx, my = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        if not (x0 - 4 <= mx <= x1 + 4 and y0 - 4 <= my <= y1 + 4):
+            continue
+        on_h = abs(my - y0) < 4 or abs(my - y1) < 4
+        on_v = abs(mx - x0) < 4 or abs(mx - x1) < 4
+        if not (on_h or on_v):
+            continue
+        # a step inside the room through the doorway
+        if on_h:
+            targets.append(cell(mx, y0 + 10 if abs(my - y0) < 4 else y1 - 10))
+        else:
+            targets.append(cell(x0 + 10 if abs(mx - x0) < 4 else x1 - 10, my))
+    # open sides onto a neighbouring living / dining / lounge (no wall between): the middle of each
+    for o in els:
+        if o["type"] != "room" or o is room or o["kind"] not in OPEN_GROUND + OPEN_UPPER:
+            continue
+        if room["kind"] not in OPEN_GROUND + OPEN_UPPER:
+            continue
+        ox0, oy0, ox1, oy1 = _box(o)
+        if abs(ox1 - x0) < 2 or abs(ox0 - x1) < 2:
+            lo, hi = max(y0, oy0), min(y1, oy1)
+            if hi - lo > 20:
+                targets.append(cell(x0 + 6 if abs(ox1 - x0) < 2 else x1 - 6, (lo + hi) / 2))
+        if abs(oy1 - y0) < 2 or abs(oy0 - y1) < 2:
+            lo, hi = max(x0, ox0), min(x1, ox1)
+            if hi - lo > 20:
+                targets.append(cell((lo + hi) / 2, y0 + 6 if abs(oy1 - y0) < 2 else y1 - 6))
+    targets += [cell(*p) for p in keep]
+    if any(not free(*t) for t in targets):
+        return False
+    if len(targets) < 2:
+        return True
+    seen = {targets[0]}
+    todo = [targets[0]]
+    while todo:
+        i, j = todo.pop()
+        for a, b in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if 0 <= a < nx and 0 <= b < ny and (a, b) not in seen and free(a, b):
+                seen.add((a, b))
+                todo.append((a, b))
+    return all(t in seen for t in targets)
+
+
+def _centre(b):
+    return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+
+
+def _ground_faults(els, spot) -> float:
+    """What is wrong with a flight on the floor it starts from: weight of each fault (0 is a good flight)."""
+    box, _, _, angle = spot
+    foot, _ = _landings(box, angle)
+    room = _room_around(els, box)
+    if room is None:
+        return 1e6
+    fault = 0.0
+    R = _box(room)
+    if not _inside(box, R) or not _inside(foot, R):
+        fault += 1000                              # the foot of the flight runs into a wall
+    fault += 500 * sum(1 for d in els if d["type"] == "door" and _door_hits(d, [box], [foot]))
+    if not _passable(els, room, box, [_centre(foot)]):
+        fault += 800                               # the flight cuts the room in two
+    return fault
+
+
+def _upper_faults(els, flight, angle, middle=False) -> float:
+    """The same upstairs, where the flight arrives: the opening and the landing at its head. On a middle
+    floor the next flight up starts here too, so the whole flight and the landing at its foot count."""
+    foot, head = _landings(flight, angle)
+    void = flight if middle else _void(flight, angle)
+    room = _room_around(els, void)
+    if room is None or room["kind"] not in OPEN_UPPER:
+        return 1e6
+    R = _box(room)
+    fault = 0.0
+    ends = [head, foot] if middle else [head]
+    if not _inside(void, R) or any(not _inside(e, R) for e in ends):
+        fault += 1000
+    fault += 500 * sum(1 for d in els if d["type"] == "door" and _door_hits(d, [void], ends))
+    if not _passable(els, room, void, [_centre(e) for e in ends]):
+        fault += 800
+    return fault
+
+
+def _slide_doors(els, solid, landings) -> int:
+    """Doors whose swing reaches a flight, its landings or the opening upstairs slide along their own wall
+    (within the length the two rooms share, clear of other doors and windows) to the nearest place that
+    keeps those clear. Returns how many moved."""
+    moved = 0
+    rooms = [_box(e) for e in els if e["type"] == "room"]
+    for d in [e for e in els if e["type"] == "door"]:
+        b = _box(d)
+        if not _door_hits(d, solid, landings, b):
+            continue
+        horiz = (b[2] - b[0]) >= (b[3] - b[1])
+        line = (b[1] + b[3]) / 2 if horiz else (b[0] + b[2]) / 2
+        a0, a1 = (b[0], b[2]) if horiz else (b[1], b[3])
+        # the rooms on either side of the door, and the stretch of wall they share
+        spans = []
+        for r in rooms:
+            on = (abs(r[1] - line) < 4 or abs(r[3] - line) < 4) if horiz else (abs(r[0] - line) < 4 or abs(r[2] - line) < 4)
+            lo, hi = (r[0], r[2]) if horiz else (r[1], r[3])
+            if on and lo - 2 <= (a0 + a1) / 2 <= hi + 2:
+                spans.append((lo, hi))
+        if not spans:
+            continue
+        lo, hi = max(s[0] for s in spans) + 3, min(s[1] for s in spans) - 3
+        others = [_box(o) for o in els if o is not d and o["type"] in ("door", "window")]
+        best = None
+        for start in range(int(lo), int(hi - (a1 - a0)) + 1, 5):
+            dlt = start - a0
+            nb = (b[0] + dlt, b[1], b[2] + dlt, b[3]) if horiz else (b[0], b[1] + dlt, b[2], b[3] + dlt)
+            if _door_hits(d, solid, landings, nb):
+                continue
+            if any(_overlap((nb[0] - 3, nb[1] - 3, nb[2] + 3, nb[3] + 3), o) > 0 for o in others):
+                continue
+            if best is None or abs(dlt) < abs(best):
+                best = dlt
+        if best is not None and best != 0:
+            if horiz:
+                d["left"] += best
+            else:
+                d["top"] += best
+            moved += 1
+    return moved
 
 
 def _overhang(up_boxes, ground_boxes, dx, dy) -> float:
@@ -321,9 +553,12 @@ def _overhang(up_boxes, ground_boxes, dx, dy) -> float:
 
 
 def place_stairs(floors_els: list[list[dict]]) -> float | None:
-    """Line every upper floor up over the ground floor so one staircase lands in an open room on each,
-    keeping as much of each upper floor as possible over the floor below. Returns the share of upper
-    floor area left overhanging (0 is best), or None if no staircase fits."""
+    """One straight flight from the ground floor up through every floor: along a wall of an open room,
+    climbing whichever way leaves a clear landing at its foot and, upstairs, at its head, with no door
+    swinging onto it and every door of those rooms still reachable round it. Each upper floor is lined
+    up over the ground floor so the flight lands in its lounge, keeping as much of it as possible over
+    the floor below. Returns the share of upper floor area left overhanging (0 is best), or None if no
+    staircase fits."""
     ground = floors_els[0]
     g_open = [e for e in ground if e["type"] == "room" and e["kind"] in OPEN_GROUND]
     g_boxes = [_box(e) for e in ground if e["type"] == "room"]
@@ -331,49 +566,88 @@ def place_stairs(floors_els: list[list[dict]]) -> float | None:
     spots = []
     for room in g_open:
         for spot in _stair_spots(room):
-            spots.append((_clutter(ground, spot[0]), spot))
-    spots.sort(key=lambda s: s[0])
-    spots = [s for _, s in spots[:24]]
+            foot = _landings(spot[0], spot[3])[0]
+            spots.append((_clutter(ground, spot[0]) + _clutter(ground, foot) * 0.5, spot))
+    scored = []
+    for clutter, spot in spots:
+        scored.append((_ground_faults(ground, spot) + clutter / 400, spot))
+    scored.sort(key=lambda s: s[0])
+    scored = scored[:40]
 
     best = None
-    for spot in spots:
-        sx0, sy0, sx1, sy1 = spot[0]
-        shifts, cost, hang_total, area_total = [], _clutter(ground, spot[0]), 0.0, 0.0
-        for up in floors_els[1:]:
+    # the opening and its landing inside a lounge upstairs; failing that (a small lounge), the opening alone
+    for g_cost, spot, with_head in [(c, sp, True) for c, sp in scored] + [(c, sp, False) for c, sp in scored]:
+        if best is not None and not with_head:
+            break
+        box, _, _, angle = spot
+        _, head = _landings(box, angle)
+        foot = _landings(box, angle)[0]
+        union = lambda *bs: (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))  # noqa: E731
+        shifts, cost, hang_total, area_total = [], g_cost, 0.0, 0.0
+        for k, up in enumerate(floors_els[1:], start=1):
+            middle = k < len(floors_els) - 1                 # a flight goes on up from this floor too
+            vd = box if middle else _void(box, angle)
+            need = (union(vd, head, foot) if middle else union(vd, head)) if with_head else vd
+            sx0, sy0, sx1, sy1 = need
             u_boxes = [_box(e) for e in up if e["type"] == "room"]
             area_total += sum((b[2] - b[0]) * (b[3] - b[1]) for b in u_boxes)
-            choice = None
+            options = []
             for u in (e for e in up if e["type"] == "room" and e["kind"] in OPEN_UPPER):
                 ux0, uy0, ux1, uy1 = _box(u)
-                lo_x, hi_x = sx1 + INSET - ux1, sx0 - INSET - ux0
-                lo_y, hi_y = sy1 + INSET - uy1, sy0 - INSET - uy0
+                # shifts that keep the opening and the landing at its head inside the lounge
+                # (the opening may run along a wall, and the landing may end at one: you step off and turn)
+                lo_x, hi_x = sx1 - ux1, sx0 - ux0
+                lo_y, hi_y = sy1 - uy1, sy0 - uy0
                 if lo_x > hi_x or lo_y > hi_y:
                     continue
-                # any shift in this range keeps the stairs inside the lounge: take the one that overhangs least
                 xs = sorted({lo_x, hi_x, *range(int(lo_x), int(hi_x) + 1, 20)})
                 ys = sorted({lo_y, hi_y, *range(int(lo_y), int(hi_y) + 1, 20)})
                 for tx in xs:
                     for ty in ys:
-                        h = _overhang(u_boxes, g_boxes, tx, ty)
-                        if choice is None or h < choice[0]:
-                            choice = (h, tx, ty)
-            if choice is None:
+                        options.append((_overhang(u_boxes, g_boxes, tx, ty), tx, ty))
+            if not options:
                 break
-            hang_total += choice[0]
-            shifts.append(choice[1:])
+            options.sort()
+            # the least overhang whose arrival upstairs is also sound (doors, a way round the opening)
+            choice = None
+            for h, tx, ty in options[:12]:
+                rtx, rty = round(tx / 5) * 5, round(ty / 5) * 5
+                f = _upper_faults(up, (box[0] - rtx, box[1] - rty, box[2] - rtx, box[3] - rty), angle, middle)
+                if choice is None or h + f * 2000 < choice[0]:
+                    choice = (h + f * 2000, h, tx, ty)
+                if f == 0:
+                    break
+            hang_total += choice[1]
+            cost += (choice[0] - choice[1]) / 2000
+            shifts.append(choice[2:])
         else:
-            cost += hang_total
-            if best is None or cost < best[0]:
-                best = (cost, spot, shifts, hang_total / max(area_total, 1))
+            total = cost * 2000 + hang_total
+            if best is None or total < best[0]:
+                best = (total, spot, shifts, hang_total / max(area_total, 1), with_head)
     if best is None:
         return None
+    global LAST_WITH_HEAD
+    LAST_WITH_HEAD = best[4]
 
-    _, (box, left, top, angle), shifts, hang_share = best
+    _, (box, left, top, angle), shifts, hang_share, _ = best
     for up, (tx, ty) in zip(floors_els[1:], shifts):
         _shift(up, round(tx / 5) * 5, round(ty / 5) * 5)
-    # nothing may stand where the stairs are, on any floor
-    for els in floors_els:
-        els[:] = [e for e in els if not (e["type"].startswith("furniture_") and _overlap(_box(e), box) > 0)]
+    # no door swings onto the stairs, their landings or the opening: such a door slides along its wall
+    foot, head = _landings(box, angle)
+    for f, els in enumerate(floors_els):
+        top_floor = f == len(floors_els) - 1
+        if f == 0:
+            _slide_doors(els, [box], [foot])
+        elif top_floor:
+            _slide_doors(els, [_void(box, angle)], [head])
+        else:
+            _slide_doors(els, [box], [foot, head])
+    # nothing may stand on the stairs or their landings, on any floor
+    for f, els in enumerate(floors_els):
+        keep_clear = [box, foot] if f < len(floors_els) - 1 else [_void(box, angle), head]
+        if 0 < f < len(floors_els) - 1:
+            keep_clear.append(head)
+        els[:] = [e for e in els if not (e["type"].startswith("furniture_") and any(_overlap(_box(e), k) > 0 for k in keep_clear))]
     for f, els in enumerate(floors_els):
         top_floor = f == len(floors_els) - 1
         els.append({"id": f"stairs_{uuid.uuid4().hex[:7]}", "type": "stairs", "left": left, "top": top,
@@ -381,6 +655,23 @@ def place_stairs(floors_els: list[list[dict]]) -> float | None:
                     # the top floor only shows where the stairs arrive
                     **({"arrival": True} if top_floor else {})})
     return hang_share
+
+
+def stair_faults(elements: list[dict]) -> float:
+    """How far the house's flights are from sound: 0 when every flight has its landings clear, no door
+    swinging onto it, and a way round it on both floors (1 for a landing against a wall, 0.5 a door)."""
+    by = {}
+    for e in elements:
+        by.setdefault(int(e.get("floor") or 1), []).append(e)
+    floors = sorted(by)
+    total = 0.0
+    for i, f in enumerate(floors):
+        for st in [e for e in by[f] if e["type"] == "stairs" and not e.get("arrival")]:
+            box = _box(st)
+            total += _ground_faults(by[f], (box, st["left"], st["top"], int(st.get("angle") or 0) % 360))
+            if i + 1 < len(floors):
+                total += _upper_faults(by[floors[i + 1]], box, int(st.get("angle") or 0) % 360, i + 2 < len(floors))
+    return total / 1000
 
 
 # --------------------------------------------------------------------------

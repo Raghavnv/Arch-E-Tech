@@ -771,10 +771,12 @@ def _multi_floor_plan(prompt, program, floors, wishes, style, rng, source, site=
                 gen_failed.add(f)
             layouts.append(layout)
         elements, overhang = multi_floor.finish(layouts, master_floor, balcony)
-        score = 2.0 if overhang is None else overhang
+        # sound stairs count most: a clear landing at each end, no door swinging onto them, a way round
+        faults = multi_floor.stair_faults(elements) if overhang is not None else 0.0
+        score = 1e9 if overhang is None else overhang + faults       # a house with no stairs never wins
         if best is None or score < best[0]:
             best = (score, elements)
-        if overhang is not None and overhang < 0.06:
+        if overhang is not None and overhang < 0.06 and faults == 0:
             break
     elements = best[1]
     return {"status": "success", "elements": elements, "floors": floors, "split": split,

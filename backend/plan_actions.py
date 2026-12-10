@@ -961,7 +961,12 @@ class Plan:
         present = [e for e in self.furniture_in(r) if e.get("type") != "furniture_rug"]
         taken = [fbox(e) for e in present]
         keep_free = [z for z in (clear_strips(e)[0] for e in present) if z]   # room in front of what is already there
-        taken += [fbox(e) for e in self.of(f, "stairs")]
+        # a flight and a metre clear at both its ends (its foot, and the landing where it arrives)
+        for st in self.of(f, "stairs"):
+            import multi_floor
+            sb = fbox(st)
+            foot, head = multi_floor._landings(sb, int(st.get("angle") or 0) % 360)
+            taken += [sb, foot, head]
         solid = list(taken)                     # things you can't walk through (a door's swing you can)
         # door swings and a walking strip in front of doors
         # a door on this room's wall: its line can sit up to half a thick wall (plus a read plan's slack)
