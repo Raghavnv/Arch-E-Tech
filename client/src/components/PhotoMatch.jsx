@@ -105,7 +105,7 @@ export default function PhotoMatch({ elements, setElements, onClose }) {
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
         <header className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><ImagePlus className="h-4 w-4 text-zinc-400" /> Match a photo</h2>
+            <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white"><ImagePlus className="h-4 w-4 text-indigo-400" /> Match a photo</h2>
             <p className="mt-0.5 text-xs text-zinc-500">Use a photo of a room you love.</p>
           </div>
           <button onClick={onClose} className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white" aria-label="Close"><X className="h-4 w-4" /></button>

@@ -68,7 +68,7 @@ function NextCard({ item, run, first }) {
         <item.icon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-semibold text-white">{item.label}</span>
+        <span className="font-display block text-[13px] font-semibold text-white">{item.label}</span>
         <span className="mt-0.5 block text-[11px] leading-snug text-zinc-400">{item.desc}</span>
       </span>
       <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-600 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-300" />
@@ -92,7 +92,7 @@ export default function FeatureDock({ open, setOpen, groups, next = [] }) {
     return (
       <aside className="z-10 flex w-12 shrink-0 flex-col items-center border-l border-zinc-800 bg-zinc-950">
         <div className="flex h-16 w-full shrink-0 items-center justify-center border-b border-zinc-800 bg-black/50">
-          <button onClick={() => setOpen(true)} title="Show all features" className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white">
+          <button onClick={() => setOpen(true)} title="Show all features" aria-label="Show all features" className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white">
             <PanelRightOpen className="h-4 w-4" />
           </button>
         </div>
@@ -126,9 +126,9 @@ export default function FeatureDock({ open, setOpen, groups, next = [] }) {
           <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${all.length} features`}
             className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none" />
-          {query && <button onClick={() => setQuery('')} className="text-zinc-500 hover:text-white"><X className="h-3 w-3" /></button>}
+          {query && <button onClick={() => setQuery('')} aria-label="Clear search" className="text-zinc-500 hover:text-white"><X className="h-3 w-3" /></button>}
         </label>
-        <button onClick={() => setOpen(false)} title="Hide this panel" className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white">
+        <button onClick={() => setOpen(false)} title="Hide this panel" aria-label="Hide this panel" className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white">
           <PanelRightClose className="h-4 w-4" />
         </button>
       </div>
@@ -137,13 +137,13 @@ export default function FeatureDock({ open, setOpen, groups, next = [] }) {
         {hits ? (
           <div className="space-y-0.5 p-3">
             {hits.map(it => <Row key={it.id} item={it} run={run} />)}
-            {!hits.length && <p className="px-2 py-3 text-xs text-zinc-500">Nothing matches “{query}”.</p>}
+            {!hits.length && <p className="px-2 py-3 text-xs text-zinc-500">No feature matches “{query}”. Try a plainer word, like “cost” or “3D”.</p>}
           </div>
         ) : (
           <>
             {next.length > 0 && (
               <section className="space-y-2 px-3 pb-4 pt-4">
-                <h3 className="px-1 text-[10px] font-bold uppercase tracking-widest text-zinc-500">Next step</h3>
+                <h3 className="label-caps px-1">Next step</h3>
                 {next.map(it => <NextCard key={it.id} item={it} run={run} />)}
               </section>
             )}
@@ -155,7 +155,7 @@ export default function FeatureDock({ open, setOpen, groups, next = [] }) {
                   <section key={g.title}>
                     <button onClick={() => toggle(g.title)} aria-expanded={on}
                       className="flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left hover:bg-zinc-900">
-                      <span className="flex-1 text-xs font-medium text-zinc-200">{g.title}</span>
+                      <span className="flex-1 text-xs font-semibold text-zinc-200">{g.title}</span>
                       {active && !on && <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />}
                       <span className="rounded-full bg-zinc-900 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-500">{g.items.length}</span>
                       <ChevronDown className={`h-3.5 w-3.5 text-zinc-500 transition-transform ${on ? 'rotate-180' : ''}`} />

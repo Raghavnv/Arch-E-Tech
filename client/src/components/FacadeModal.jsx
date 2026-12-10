@@ -35,8 +35,8 @@ export default function FacadeModal({ elements, facade: start, onSave, onClose }
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="flex max-h-[94vh] w-[min(1100px,100%)] flex-col rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Home className="h-4 w-4 text-indigo-400" /> Front elevation</h3>
-          <button onClick={onClose} className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
+          <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white"><Home className="h-4 w-4 text-indigo-400" /> Front elevation</h2>
+          <button onClick={onClose} aria-label="Close" title="Close" className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[1fr_300px]">
           <div className="relative min-h-[360px] overflow-hidden rounded-xl bg-zinc-900">

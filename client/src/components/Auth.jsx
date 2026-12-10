@@ -1,8 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { 
-  ArrowLeft, ArrowRight, AlertCircle, X, Mail, Lock, User, 
-  Eye, EyeOff, Sparkles, ShieldCheck, Activity, Box, Layers, Zap, CheckCircle2 
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, AlertCircle, X, Mail, Lock, User, Eye, EyeOff, Sparkles, Loader2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 export default function Auth() {
@@ -64,9 +61,9 @@ export default function Auth() {
         } else {
           try {
             const errorData = await res.json();
-            setError(errorData.detail || 'Login failed. Please check your credentials.');
-          } catch (e) {
-            setError(`Server error (${res.status}): The backend is unreachable or misconfigured.`);
+            setError(errorData.detail || 'That email and password don\'t match an account.');
+          } catch {
+            setError(`The server couldn't sign you in (it answered ${res.status}). Try again in a moment.`);
           }
         }
       } else {
@@ -92,21 +89,21 @@ export default function Auth() {
         } else {
           try {
             const errorData = await res.json();
-            setError(errorData.detail || 'Registration failed.');
-          } catch (e) {
-            setError(`Server error (${res.status}): The backend is unreachable or misconfigured.`);
+            setError(errorData.detail || 'Couldn\'t create the account. Try again in a moment.');
+          } catch {
+            setError(`The server couldn't sign you in (it answered ${res.status}). Try again in a moment.`);
           }
         }
       }
     } catch (err) {
       console.error("Unexpected auth error:", err);
-      setError("An unexpected error occurred during authentication.");
+      setError("Something went wrong signing you in. Try again in a moment.");
     } finally {
       setIsLoading(false);
     }
   };
 
-  // 3D Isometric Hologram Canvas Animation for Left Panel
+  // the left panel's turning model: a small house in line on a drawing sheet, in the app's bone and terracotta
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -129,7 +126,7 @@ export default function Auth() {
       const radYaw = (angle * Math.PI) / 180;
       const radPitch = (26 * Math.PI) / 180;
 
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = '#0f0e0d';
       ctx.fillRect(0, 0, width, height);
 
       // 3D Projection Helper
@@ -142,7 +139,7 @@ export default function Auth() {
 
       // Architectural Grid
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.08)';
+      ctx.strokeStyle = 'rgba(231, 226, 217, 0.06)';
       for (let i = -160; i <= 160; i += 32) {
         const p1 = project(i, -10, -160);
         const p2 = project(i, -10, 160);
@@ -171,16 +168,16 @@ export default function Auth() {
       ctx.lineTo(f3.x, f3.y);
       ctx.lineTo(f4.x, f4.y);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.05)';
+      ctx.fillStyle = 'rgba(231, 226, 217, 0.03)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.4)';
+      ctx.strokeStyle = 'rgba(231, 226, 217, 0.3)';
       ctx.stroke();
 
       // Modern Villa Rooms
       const rooms = [
-        { x: -100, z: -70, w: 90, d: 70, h: 45, col: '#06b6d4' },
-        { x: 0, z: -40, w: 110, d: 90, h: 50, col: '#3b82f6' },
-        { x: -100, z: 10, w: 60, d: 50, h: 40, col: '#8b5cf6' }
+        { x: -100, z: -70, w: 90, d: 70, h: 45, col: '#e7e2d9' },
+        { x: 0, z: -40, w: 110, d: 90, h: 50, col: '#c8794a' },
+        { x: -100, z: 10, w: 60, d: 50, h: 40, col: '#a8a29a' }
       ];
 
       rooms.forEach(r => {
@@ -227,9 +224,9 @@ export default function Auth() {
       const l4 = project(laserX, 70, 110);
 
       const grad = ctx.createLinearGradient(l1.x, l1.y, l3.x, l3.y);
-      grad.addColorStop(0, 'rgba(6, 182, 212, 0)');
-      grad.addColorStop(0.5, 'rgba(6, 182, 212, 0.2)');
-      grad.addColorStop(1, 'rgba(16, 185, 129, 0.3)');
+      grad.addColorStop(0, 'rgba(200, 121, 74, 0)');
+      grad.addColorStop(0.5, 'rgba(200, 121, 74, 0.12)');
+      grad.addColorStop(1, 'rgba(200, 121, 74, 0.2)');
 
       ctx.beginPath();
       ctx.moveTo(l1.x, l1.y);
@@ -243,7 +240,7 @@ export default function Auth() {
       ctx.beginPath();
       ctx.moveTo(l2.x, l2.y);
       ctx.lineTo(l3.x, l3.y);
-      ctx.strokeStyle = '#22d3ee';
+      ctx.strokeStyle = '#d4895d';
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -261,17 +258,16 @@ export default function Auth() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex font-sans relative overflow-hidden">
       
-      {/* Background Ambient Glow */}
-      <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[140px] pointer-events-none"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[140px] pointer-events-none"></div>
+      {/* a warm glow behind the form */}
+      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-indigo-500/[0.07] rounded-full blur-[140px] pointer-events-none"></div>
 
       {/* Custom Error Toast */}
       {error && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div className="bg-rose-500/15 border border-rose-500/50 text-rose-300 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-xl">
+          <div role="alert" className="bg-rose-500/15 border border-rose-500/50 text-rose-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-xl">
             <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
             <span className="text-xs font-semibold">{error}</span>
-            <button onClick={() => setError(null)} className="ml-3 hover:bg-rose-500/20 p-1 rounded-md transition-colors">
+            <button onClick={() => setError(null)} aria-label="Dismiss" className="ml-3 hover:bg-rose-500/20 p-1 rounded-md transition-colors">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -308,7 +304,7 @@ export default function Auth() {
 
         {/* bottom: what the studio is for, and a title block */}
         <div className="relative z-10">
-          <h2 className="text-3xl font-semibold leading-tight tracking-[-0.025em] text-stone-100">Every home begins<br /><span className="text-stone-500">as a plan.</span></h2>
+          <h2 className="font-display text-3xl font-semibold leading-tight text-stone-100">Every home begins<br /><span className="text-stone-500">as a plan.</span></h2>
           <p className="mt-3 max-w-sm text-sm leading-relaxed text-stone-400">
             Describe it, and see it drawn to scale, raised in 3D and photographed room by room.
           </p>
@@ -325,7 +321,7 @@ export default function Auth() {
       </div>
 
       {/* ========================================================================= */}
-      {/* RIGHT PANEL: FUTURISTIC GLASSMORPHIC AUTH CARD                            */}
+      {/* RIGHT PANEL: the sign-in / create-account form                            */}
       {/* ========================================================================= */}
       <div className="flex-1 flex flex-col justify-center relative px-6 sm:px-12 lg:px-16 py-12">
         
@@ -334,30 +330,32 @@ export default function Auth() {
           to="/" 
           className="absolute top-8 left-8 sm:left-12 text-xs font-semibold text-zinc-400 hover:text-white transition-colors flex items-center gap-2 group"
         >
-          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to Home
+          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to home
         </Link>
 
         <div className="w-full max-w-md mx-auto">
           
           {/* Card Container with subtle gradient border */}
-          <div className="bg-zinc-900/70 backdrop-blur-2xl border border-zinc-800/90 rounded-3xl p-8 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.5)] relative overflow-hidden">
+          <div className="bg-zinc-900/70 backdrop-blur-2xl border border-zinc-800/90 rounded-2xl p-8 sm:p-10 shadow-[0_0_50px_rgba(0,0,0,0.5)] relative overflow-hidden">
             
 
             {/* Mode Switch Tabs (Sign In / Create Account) */}
-            <div className="flex items-center p-1 bg-zinc-950/80 rounded-2xl border border-zinc-800/80 mb-8">
+            <div className="flex items-center p-1 bg-zinc-950/80 rounded-lg border border-zinc-800/80 mb-8" role="tablist">
               <button
                 type="button"
                 onClick={() => {
                   setIsLogin(true);
                   setError(null);
                 }}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                role="tab"
+                aria-selected={isLogin}
+                className={`flex-1 py-2 rounded-md text-xs font-semibold transition-colors ${
                   isLogin
-                    ? 'bg-white text-black shadow-md'
+                    ? 'bg-zinc-200 text-zinc-950'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Sign In
+                Sign in
               </button>
               <button
                 type="button"
@@ -365,41 +363,44 @@ export default function Auth() {
                   setIsLogin(false);
                   setError(null);
                 }}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                role="tab"
+                aria-selected={!isLogin}
+                className={`flex-1 py-2 rounded-md text-xs font-semibold transition-colors ${
                   !isLogin
-                    ? 'bg-white text-black shadow-md'
+                    ? 'bg-zinc-200 text-zinc-950'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Create Account
+                Create account
               </button>
             </div>
 
             {/* Header Text */}
             <div className="mb-6">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                {isLogin ? 'Welcome Back' : 'Create Studio Account'}
+              <p className="label-caps">{isLogin ? 'Sign in' : 'New account'}</p>
+              <h1 className="font-display mt-2 text-2xl sm:text-3xl font-semibold text-white">
+                {isLogin ? 'Welcome back' : 'Start your first home'}
               </h1>
-              <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+              <p className="text-sm text-zinc-400 mt-1.5">
                 {isLogin 
-                  ? 'Access your architectural models, 3D simulations, and takeoffs.' 
-                  : 'Start designing multi-room residences with AI precision.'}
+                  ? 'Your plans, 3D models, photos and costs are where you left them.' 
+                  : 'Describe a house and get a plan drawn to scale, a 3D model and a cost estimate.'}
               </p>
             </div>
 
             {/* 1-Click Quick Demo Sign-In Pill */}
             {isLogin && (
-              <div className="mb-6 p-3 rounded-xl border border-stone-800 bg-stone-900/40 flex items-center justify-between gap-3">
+              <div className="mb-6 p-3 rounded-lg border border-stone-800 bg-stone-900/40 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs text-stone-300">
                   <Sparkles className="w-4 h-4 text-[#c8794a] shrink-0" />
-                  <span className="font-medium">Testing out the studio?</span>
+                  <span className="font-medium">Just looking around?</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleQuickDemoLogin}
-                  className="px-3 py-1.5 rounded-lg border border-stone-600 text-stone-200 hover:bg-stone-800 text-[11px] font-semibold transition-colors whitespace-nowrap"
+                  className="btn-secondary whitespace-nowrap px-3 py-1.5 text-[11px]"
                 >
-                  Fill Demo Login
+                  Use the demo account
                 </button>
               </div>
             )}
@@ -409,69 +410,69 @@ export default function Auth() {
               
               {!isLogin && (
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
-                    Full Name
+                  <label htmlFor="auth-name" className="label-caps mb-1.5 block">
+                    Your name
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input 
+                      id="auth-name"
                       type="text" 
                       name="fullName"
-                      placeholder="Zaha Hadid" 
+                      autoComplete="name"
+                      placeholder="Your full name" 
                       required
                       value={nameInput}
                       onChange={(e) => setNameInput(e.target.value)}
-                      className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600"
+                      className="w-full bg-zinc-950/80 border border-zinc-800 rounded-lg pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600"
                     />
                   </div>
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Email Address
+                <label htmlFor="auth-email" className="label-caps mb-1.5 block">
+                  Email
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input 
+                    id="auth-email"
                     type="email" 
                     name="email"
-                    placeholder="architect@studio.com" 
+                    autoComplete="email"
+                    placeholder="you@example.com" 
                     required
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
-                    className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600"
+                    className="w-full bg-zinc-950/80 border border-zinc-800 rounded-lg pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Password
-                  </label>
-                  {isLogin && (
-                    <span className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer">
-                      Forgot password?
-                    </span>
-                  )}
-                </div>
+                <label htmlFor="auth-password" className="label-caps mb-1.5 block">
+                  Password
+                </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input 
+                    id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     name="password" 
+                    autoComplete={isLogin ? 'current-password' : 'new-password'}
                     placeholder="••••••••" 
                     required
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl pl-10 pr-11 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 font-mono"
+                    className="w-full bg-zinc-950/80 border border-zinc-800 rounded-lg pl-10 pr-11 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors p-1"
                     title={showPassword ? "Hide password" : "Show password"}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -482,15 +483,15 @@ export default function Auth() {
               <button 
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 rounded-xl bg-white text-black font-bold text-sm hover:bg-zinc-200 transition-all flex items-center justify-center gap-2 mt-4 shadow-lg hover:shadow-indigo-500/20 disabled:opacity-50"
+                className="btn-primary mt-4 w-full py-3"
               >
                 {isLoading ? (
                   <span className="flex items-center gap-2">
-                    <Activity className="w-4 h-4 animate-spin" /> Authenticating...
+                    <Loader2 className="w-4 h-4 animate-spin" /> {isLogin ? 'Signing in…' : 'Creating your account…'}
                   </span>
                 ) : (
                   <>
-                    <span>{isLogin ? 'Enter Studio' : 'Create Architect Account'}</span>
+                    <span>{isLogin ? 'Sign in' : 'Create account'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -507,9 +508,9 @@ export default function Auth() {
                   setIsLogin(!isLogin);
                   setError(null);
                 }} 
-                className="text-white hover:underline font-bold focus:outline-none ml-1"
+                className="text-zinc-100 hover:text-indigo-300 font-semibold ml-1"
               >
-                {isLogin ? 'Sign up free' : 'Sign in here'}
+                {isLogin ? 'Create one' : 'Sign in'}
               </button>
             </div>
 

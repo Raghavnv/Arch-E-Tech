@@ -11,8 +11,9 @@ import { lakh, rupees, emiOf, loanFor, ltvCap } from '../utils/loan';
 import { LANGUAGES } from '../utils/shareI18n';
 
 /*
- * The Studio's tool panels: Auto Detect (label the rooms your walls enclose), AI Layout (a new plan
- * from a description) and Concept Viz (the plan as a 3D cutaway or the finished house, by AI).
+ * The Studio's tool panels, all in one shell (Panel): Auto Detect (label the rooms your walls enclose),
+ * AI Layout (a new plan from a description), Concept Viz (the plan as a 3D cutaway or the finished
+ * house, by AI), AI Edit, and the checks, costs and sharing panels further down.
  */
 
 const KINDS = [
@@ -44,11 +45,11 @@ export function Panel({ icon: Icon, title, info, onClose, wide, bottom, children
   // above the scale bar and the chat button, which hide while a panel is open
   return (
     <div className={`absolute z-[45] flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/95 shadow-2xl backdrop-blur-xl ${place}`}>
-      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Icon className="h-4 w-4 text-zinc-400" /> {title} {info && <InfoTip id={info} />}
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3">
+        <h3 className="font-display flex min-w-0 items-center gap-2 text-[15px] font-semibold text-white">
+          <Icon className="h-4 w-4 shrink-0 text-indigo-400" /> <span className="truncate">{title}</span> {info && <InfoTip id={info} />}
         </h3>
-        <button onClick={onClose} className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
+        <button onClick={onClose} aria-label={`Close ${title}`} title="Close" className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
       </div>
       <div className="overflow-y-auto p-4 custom-scrollbar">{children}</div>
     </div>
@@ -231,7 +232,7 @@ export function ConceptVizPanel({ elements, projectId, onClose, apiUrl }) {
   return (
     <Panel icon={ImageIcon} title="Concept Viz" info="concept" onClose={onClose} wide>
       {!projectId ? (
-        <p className="text-sm text-zinc-400">Save this plan as a project first (Save Cloud), then come back to visualise it.</p>
+        <p className="text-sm text-zinc-400">Save the plan first with the Save button at the top, then come back to render it.</p>
       ) : (
         <div className="grid gap-4 md:grid-cols-[1fr_220px]">
           <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
@@ -249,16 +250,16 @@ export function ConceptVizPanel({ elements, projectId, onClose, apiUrl }) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <div className="flex rounded-lg border border-zinc-800 p-0.5 text-xs">
+            <div className="flex rounded-lg border border-zinc-800 p-0.5 text-xs" role="group" aria-label="View">
               {[['cutaway', '3D cutaway'], ['exterior', 'Exterior']].map(([id, label]) => (
-                <button key={id} onClick={() => setMode(id)} className={`flex-1 rounded-md py-1.5 ${mode === id ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}>{label}</button>
+                <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} className={`flex-1 rounded-md py-1.5 transition-colors ${mode === id ? 'bg-zinc-800 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>{label}</button>
               ))}
             </div>
             <div>
-              <p className="mb-1.5 text-[11px] text-zinc-500">Style</p>
+              <p className="label-caps mb-1.5">Style</p>
               <div className="flex flex-wrap gap-1">
                 {STYLE_IDS.map(id => (
-                  <button key={id} onClick={() => setStyle(id)} className={`rounded-full border px-2 py-0.5 text-[11px] ${style === id ? 'border-indigo-400 bg-indigo-500/15 text-white' : 'border-zinc-800 text-zinc-400 hover:text-zinc-200'}`}>
+                  <button key={id} onClick={() => setStyle(id)} aria-pressed={style === id} className={`${style === id ? 'chip-on' : 'chip'} py-1`}>
                     {STYLE_NAME[id]}
                   </button>
                 ))}
@@ -275,12 +276,12 @@ export function ConceptVizPanel({ elements, projectId, onClose, apiUrl }) {
               {image ? 'Render again' : 'Render concept'}
             </button>
             {image && (
-              <button onClick={save} disabled={savedFor === image} className="flex items-center justify-center gap-1.5 rounded-lg border border-zinc-800 py-1.5 text-xs text-zinc-200 hover:bg-zinc-900 disabled:text-emerald-400">
+              <button onClick={save} disabled={savedFor === image} className="btn-secondary disabled:opacity-100 disabled:text-emerald-400">
                 {savedFor === image ? <><Check className="h-3.5 w-3.5" /> Saved to photos</> : <><Bookmark className="h-3.5 w-3.5" /> Save to photos</>}
               </button>
             )}
             {image && (
-              <a href={image} download={`concept-${mode}.jpg`} className="flex items-center justify-center gap-1.5 rounded-lg border border-zinc-800 py-1.5 text-xs text-zinc-300 hover:bg-zinc-900">
+              <a href={image} download={`concept-${mode}.jpg`} className="btn-secondary">
                 <Download className="h-3.5 w-3.5" /> Download
               </a>
             )}
@@ -375,7 +376,7 @@ export function EditPanel({ elements, setElements, selected, floor = 1, apiUrl, 
       )}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {examples.slice(0, note ? 3 : 5).map(x => (
-          <button key={x} onClick={() => setText(x)} className="rounded-full border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200">{x}</button>
+          <button key={x} onClick={() => setText(x)} className="chip py-1 text-zinc-400 hover:text-zinc-200">{x}</button>
         ))}
       </div>
     </Panel>
@@ -543,7 +544,7 @@ export function BudgetPanel({ elements, setElements, costs, projectId, apiUrl, o
           {code === 'INR' && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {[20e5, 30e5, 50e5, 1e7].map(v => (
-                <button key={v} onClick={() => setB(v)} className="rounded-full border border-zinc-800 px-2.5 py-0.5 text-[11px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200">{short(v)}</button>
+                <button key={v} onClick={() => setB(v)} className="chip py-1 text-zinc-400 hover:text-zinc-200">{short(v)}</button>
               ))}
             </div>
           )}
@@ -1183,7 +1184,7 @@ export function MaterialsPanel({ elements, projectName, apiUrl, onClose }) {
               </div>
               <div className="mt-2 flex gap-2">
                 <button onClick={applyRates} className="btn-primary px-3 py-1 text-[11px]">Recalculate</button>
-                <button onClick={resetRates} className="rounded-md border border-zinc-700 px-3 py-1 text-[11px] text-zinc-300">Use defaults</button>
+                <button onClick={resetRates} className="btn-secondary px-3 py-1 text-[11px]">Use defaults</button>
               </div>
             </div>
           )}

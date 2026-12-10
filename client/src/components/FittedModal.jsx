@@ -83,12 +83,12 @@ export default function FittedModal({ elements, onApply, onClose }) {
             <button onClick={() => setTabTo('kitchen')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs ${tab === 'kitchen' ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-400'}`}><ChefHat className="h-3.5 w-3.5" /> Kitchen</button>
             <button onClick={() => setTabTo('wardrobe')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs ${tab === 'wardrobe' ? 'bg-zinc-100 font-semibold text-zinc-950' : 'text-zinc-400'}`}><Shirt className="h-3.5 w-3.5" /> Wardrobes</button>
           </div>
-          <button onClick={onClose} className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
+          <button onClick={onClose} aria-label="Close" title="Close" className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
         <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-[1fr_300px]">
           <div className="space-y-3">
             <div>
-              <p className="mb-1.5 label-caps">ROOM</p>
+              <p className="mb-1.5 label-caps">Room</p>
               <div className="flex flex-wrap gap-1">
                 {list.map(r => <Chip key={r.id} on={room?.id === r.id} onClick={() => { setRoomId(r.id); setDone(''); }}>{r.name}</Chip>)}
                 {!list.length && <p className="text-xs text-zinc-500">This plan has no {tab === 'kitchen' ? 'kitchen' : 'bedroom'} yet.</p>}
@@ -97,13 +97,13 @@ export default function FittedModal({ elements, onApply, onClose }) {
             {tab === 'kitchen' ? (
               <>
                 <div>
-                  <p className="mb-1.5 label-caps">LAYOUT</p>
+                  <p className="mb-1.5 label-caps">Layout</p>
                   <div className="grid grid-cols-3 gap-1.5">{KITCHEN_LAYOUTS.map(l => <Chip key={l.id} title={l.desc} on={k.layout === l.id} onClick={() => setK({ ...k, layout: l.id })}>{l.name}</Chip>)}</div>
                 </div>
-                <div><p className="mb-1.5 label-caps">CABINETS</p><Dots list={CABINET_FINISHES} value={k.cabinet} onChange={v => setK({ ...k, cabinet: v })} /></div>
-                <div><p className="mb-1.5 label-caps">COUNTERTOP</p><Dots list={COUNTERTOPS} value={k.counter} onChange={v => setK({ ...k, counter: v })} /></div>
+                <div><p className="mb-1.5 label-caps">Cabinets</p><Dots list={CABINET_FINISHES} value={k.cabinet} onChange={v => setK({ ...k, cabinet: v })} /></div>
+                <div><p className="mb-1.5 label-caps">Countertop</p><Dots list={COUNTERTOPS} value={k.counter} onChange={v => setK({ ...k, counter: v })} /></div>
                 <div>
-                  <p className="mb-1.5 label-caps">BACKSPLASH</p>
+                  <p className="mb-1.5 label-caps">Backsplash</p>
                   <div className="grid grid-cols-4 gap-1.5">{BACKSPLASHES.map(([n, v]) => <Chip key={n} on={k.backsplash === v} onClick={() => setK({ ...k, backsplash: v })}>{n}</Chip>)}</div>
                 </div>
                 <div className="flex flex-wrap gap-3 text-xs text-zinc-300">
@@ -114,14 +114,14 @@ export default function FittedModal({ elements, onApply, onClose }) {
               </>
             ) : (
               <>
-                <div><p className="mb-1.5 label-caps">DOORS</p><div className="grid grid-cols-3 gap-1.5">{WARDROBE_STYLES.map(s => <Chip key={s.id} on={wd.style === s.id} onClick={() => setWd({ ...wd, style: s.id })}>{s.name}</Chip>)}</div></div>
-                <div><p className="mb-1.5 label-caps">FINISH</p><Dots list={WARDROBE_FINISHES} value={wd.finish} onChange={v => setWd({ ...wd, finish: v })} /></div>
+                <div><p className="mb-1.5 label-caps">Doors</p><div className="grid grid-cols-3 gap-1.5">{WARDROBE_STYLES.map(s => <Chip key={s.id} on={wd.style === s.id} onClick={() => setWd({ ...wd, style: s.id })}>{s.name}</Chip>)}</div></div>
+                <div><p className="mb-1.5 label-caps">Finish</p><Dots list={WARDROBE_FINISHES} value={wd.finish} onChange={v => setWd({ ...wd, finish: v })} /></div>
                 <div>
-                  <p className="mb-1.5 label-caps">WIDTH</p>
+                  <p className="mb-1.5 label-caps">Width</p>
                   <div className="grid grid-cols-4 gap-1.5">{[['full', 'Whole wall'], ['1.8', '1.8 m'], ['2.4', '2.4 m'], ['3', '3 m']].map(([v, n]) => <Chip key={v} on={wd.width === v} onClick={() => setWd({ ...wd, width: v })}>{n}</Chip>)}</div>
                 </div>
                 <div>
-                  <p className="mb-1.5 label-caps">WALL</p>
+                  <p className="mb-1.5 label-caps">Wall</p>
                   <div className="grid grid-cols-5 gap-1.5">{[['auto', 'Best'], ['N', 'Top'], ['S', 'Bottom'], ['W', 'Left'], ['E', 'Right']].map(([v, n]) => <Chip key={v} on={wd.wall === v} onClick={() => setWd({ ...wd, wall: v })}>{n}</Chip>)}</div>
                 </div>
               </>

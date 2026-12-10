@@ -148,7 +148,7 @@ export default function PlotMap({ site, front = 'S', onSave, onClose }) {
       <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
         <header className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><MapPin className="h-4 w-4 text-zinc-400" /> Plot from the map</h2>
+            <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white"><MapPin className="h-4 w-4 text-indigo-400" /> Plot from the map</h2>
             <p className="mt-0.5 text-xs text-zinc-500">Find the plot, click its corners, then pick the side on the road.</p>
           </div>
           <button onClick={onClose} className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white" aria-label="Close"><X className="h-4 w-4" /></button>

@@ -52,15 +52,15 @@ export default function DesignStyleModal({ elements, onApply, onClose, onSee }) 
       <div className="flex max-h-[92vh] w-[min(940px,100%)] flex-col rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Sparkles className="h-4 w-4 text-indigo-400" /> Design my house</h3>
-            <p className="text-[11px] text-zinc-500">One look for every room. Undo takes it back.</p>
+            <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white"><Sparkles className="h-4 w-4 text-indigo-400" /> Design my house</h2>
+            <p className="mt-0.5 text-xs text-zinc-500">One look for every room. Undo takes it back.</p>
           </div>
-          <button onClick={onClose} className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
+          <button onClick={onClose} aria-label="Close" title="Close" className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
 
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-5 md:grid-cols-[1fr_17rem]">
           <div className="grid grid-cols-2 content-start gap-3 sm:grid-cols-3">
-            {mine.length > 0 && <p className="col-span-full label-caps">YOUR STYLES</p>}
+            {mine.length > 0 && <p className="col-span-full label-caps">Your styles</p>}
             {mine.map(s => (
               <div key={s.id} className={`relative overflow-hidden rounded-xl border text-left ${styleId === s.id ? 'border-indigo-500 ring-1 ring-indigo-500/40' : 'border-zinc-800'}`}>
                 <button onClick={() => { setStyleId(s.id); setDone(null); }} className="block w-full text-left">
@@ -70,7 +70,7 @@ export default function DesignStyleModal({ elements, onApply, onClose, onSee }) 
                 <button onClick={() => removeStyle(s)} title="Delete this style" className="absolute right-1.5 top-1.5 rounded bg-black/60 p-1 text-zinc-300 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
               </div>
             ))}
-            {mine.length > 0 && <p className="col-span-full mt-1 label-caps">BUILT IN</p>}
+            {mine.length > 0 && <p className="col-span-full mt-1 label-caps">Built in</p>}
             {DESIGN_STYLES.map(s => (
               <button key={s.id} onClick={() => { setStyleId(s.id); setDone(null); }}
                 className={`overflow-hidden rounded-xl border text-left transition ${styleId === s.id ? 'border-indigo-500 ring-1 ring-indigo-500/40' : 'border-zinc-800 hover:border-zinc-600'}`}>
@@ -87,7 +87,7 @@ export default function DesignStyleModal({ elements, onApply, onClose, onSee }) 
 
           <div className="space-y-3">
             <div className="rounded-xl border border-zinc-800 p-3 text-[11px]">
-              <p className="label-caps">{style.name.toUpperCase()}</p>
+              <p className="label-caps">{style.name}</p>
               <dl className="mt-2 space-y-1.5 text-zinc-300">
                 <div><dt className="text-zinc-500">Living room</dt><dd>{FLOOR_BY_ID[style.floors.living || style.floors.default]?.name} floor · {nameOf(CEILING_STYLES, living('living')[0])} · {nameOf(LIGHT_TYPES, living('living')[1])}</dd></div>
                 <div><dt className="text-zinc-500">Master bedroom</dt><dd>{FLOOR_BY_ID[style.floors.master_bedroom || style.floors.default]?.name} floor · {nameOf(CEILING_STYLES, living('master_bedroom')[0])} · {nameOf(LIGHT_TYPES, living('master_bedroom')[1])}</dd></div>

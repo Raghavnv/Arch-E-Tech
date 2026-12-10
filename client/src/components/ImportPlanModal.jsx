@@ -213,11 +213,10 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
       onMouseDown={(e) => { if (e.target === e.currentTarget && step === 'pick') onClose(); }}>
       <div className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl ${step === 'review' || step === 'saving' ? 'max-w-5xl' : 'max-w-lg'}`}>
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <ScanLine className="h-4 w-4 text-indigo-300" />
-            <p className="font-mono text-[11px] tracking-[0.25em] text-zinc-400">IMPORT A FLOOR PLAN</p>
-          </div>
-          <button onClick={onClose} disabled={step === 'reading' || step === 'saving'} title="Close"
+          <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white">
+            <ScanLine className="h-4 w-4 text-indigo-400" /> Import a floor plan
+          </h2>
+          <button onClick={onClose} disabled={step === 'reading' || step === 'saving'} title="Close" aria-label="Close"
             className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white disabled:opacity-30">
             <X className="h-4 w-4" />
           </button>
@@ -265,14 +264,14 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
             </div>
             <div className="flex flex-col gap-4 overflow-y-auto border-t border-zinc-800 p-4 md:border-l md:border-t-0">
               <div>
-                <p className="label-caps">FOUND</p>
+                <p className="label-caps">Found</p>
                 <p className="mt-1 text-sm text-zinc-200">
                   {counts.rooms} rooms · {counts.walls} walls · {counts.doors} doors · {counts.windows} windows
                 </p>
                 <p className="mt-1 text-xs text-zinc-500">About {formatArea(totalArea)} of rooms</p>
               </div>
               <div>
-                <p className="label-caps">SCALE</p>
+                <p className="label-caps">Scale</p>
                 <p className="mt-1 text-xs text-zinc-400">{scaleNote}</p>
                 {!measuring ? (
                   <button onClick={() => { setMeasuring(true); setPoints([]); }}
@@ -298,7 +297,7 @@ export default function ImportPlanModal({ onClose, mode = 'new', floorLabel = 't
                 )}
               </div>
               <div>
-                <p className="label-caps">ORIGINAL DRAWING</p>
+                <p className="label-caps">Original drawing</p>
                 <input type="range" min="0" max="1" step="0.05" value={drawingOpacity}
                   onChange={(e) => setDrawingOpacity(Number(e.target.value))} className="mt-2 w-full accent-indigo-500" />
               </div>

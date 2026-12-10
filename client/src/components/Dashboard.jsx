@@ -1,11 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  Plus, LayoutDashboard, Settings, LogOut, Clock, MoreVertical, 
-  Layout, Building, Trash2, Copy, FileText, Share2, Edit2, Eye, 
-  Key, Globe, User, CheckCircle, Sparkles, X, Download, AlertCircle,
-  Calculator, Check, ArrowRight, ShieldCheck, Sun, Search, Compass,
-  Activity, Layers, ArrowUpRight, Images, Play, FileUp,
+import {
+  Plus, LayoutDashboard, Settings, LogOut, Clock, MoreVertical,
+  Layout, Trash2, Copy, FileText, Edit2, Eye,
+  Globe, User, CheckCircle, Sparkles, X, Download,
+  Check, ArrowRight, Search, Images, Play, FileUp,
   Sparkles as DemoIcon,
 } from 'lucide-react';
 import PhotoGallery from './PhotoGallery';
@@ -43,17 +42,17 @@ const reportMoney = (report, amount) => {
   return c ? `${c.symbol}${Math.round(amount || 0).toLocaleString(c.locale)}` : formatMoney(amount);
 };
 
+// shown until the first report is made in the Studio, and marked as samples
 const DEFAULT_REPORTS = [
-  { 
-    id: 'rep_1', 
-    name: "Skyline Villa - Full Structural & Code Compliance", 
+  {
+    id: 'rep_1',
+    sample: true,
+    name: "Skyline Villa: plan and costs",
     projectName: "Skyline Villa",
-    date: "Oct 18, 2026", 
-    size: "2.4 MB",
+    date: "Oct 18, 2026",
     buildingType: "Luxury Residential",
-    complianceScore: "100%",
     totalCost: 48500,
-    narrative: "Comprehensive structural and spatial takeoff analysis. All primary load-bearing partitions, window fenestration ratios (22.4%), and door egress corridors comply with international building standards (IBC 2024 & NBC). Master suite orientation maximizes natural southern daylighting while minimizing HVAC load.",
+    narrative: "A single-storey villa with the main bedroom facing south. The estimate below counts walls, glazing, doors and floor finishes at standard rates.",
     breakdown: [
       { type: "EXTERIOR WALLS", qty: "64.5m", cost: 15480 },
       { type: "INTERIOR PARTITIONS", qty: "42.0m", cost: 8400 },
@@ -62,16 +61,15 @@ const DEFAULT_REPORTS = [
       { type: "HARDWOOD SLAB FLOORING", qty: "185 sq m", cost: 13220 }
     ]
   },
-  { 
-    id: 'rep_2', 
-    name: "Modern 3-BHK Residence - Material & Cost Takeoff", 
+  {
+    id: 'rep_2',
+    sample: true,
+    name: "Modern 3-BHK: material costs",
     projectName: "3-BHK Modern Villa",
-    date: "Oct 15, 2026", 
-    size: "1.8 MB",
+    date: "Oct 15, 2026",
     buildingType: "Contemporary Single-Family",
-    complianceScore: "100%",
     totalCost: 36200,
-    narrative: "Detailed architectural bill of quantities. Features 3 en-suite bedrooms, open-concept living pavilion, and central circulation gallery. Calculated using verified regional contractor rates with 10% contingency factored.",
+    narrative: "Three bedrooms with their own bathrooms, an open living and dining space, and a central hall. Quantities are measured from the plan.",
     breakdown: [
       { type: "BRICK & PLASTER WALLS", qty: "52.0m", cost: 12480 },
       { type: "SOLID CORE TIMBER DOORS", qty: "6 units", cost: 5100 },
@@ -79,16 +77,15 @@ const DEFAULT_REPORTS = [
       { type: "CERAMIC & MARBLE FINISHES", qty: "120 sq m", cost: 10220 }
     ]
   },
-  { 
-    id: 'rep_3', 
-    name: "Penthouse Loft - Solar & Daylighting Simulation", 
+  {
+    id: 'rep_3',
+    sample: true,
+    name: "Urban Penthouse: plan and costs",
     projectName: "Urban Penthouse",
-    date: "Oct 12, 2026", 
-    size: "3.1 MB",
+    date: "Oct 12, 2026",
     buildingType: "Commercial / Residential Loft",
-    complianceScore: "98%",
     totalCost: 59000,
-    narrative: "Dynamic annual solar exposure assessment using SunCalc sun azimuth simulation. Daylighting autonomy reaches 84% in the main living lounge, significantly exceeding LEED v4 requirements.",
+    narrative: "A top-floor loft with a glazed living room. The estimate covers the curtain walls, board walls, entrance doors and a micro-cement floor.",
     breakdown: [
       { type: "STEEL FRAME CURTAIN WALLS", qty: "38.0m", cost: 22800 },
       { type: "CONCRETE BOARD WALLS", qty: "34.0m", cost: 10200 },
@@ -97,6 +94,40 @@ const DEFAULT_REPORTS = [
     ]
   }
 ];
+
+// the email the account signed in with, read from the login token
+const signedInEmail = () => {
+  try {
+    const part = (localStorage.getItem('token') || '').split('.')[1];
+    return part ? JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))).sub || '' : '';
+  } catch { return ''; }
+};
+
+// the top of each dashboard page: a small kicker, the page title and an optional line under it
+function PageHeader({ kicker, title, children, actions }) {
+  return (
+    <header className="sticky top-0 z-20 flex items-end justify-between gap-6 overflow-hidden border-b border-zinc-800/80 bg-zinc-950/90 px-10 pt-8 pb-6 backdrop-blur-xl">
+      <div className="pointer-events-none absolute -left-20 -top-24 h-56 w-[520px] rounded-full bg-indigo-500/[0.07] blur-3xl" />
+      <div className="relative">
+        <p className="label-caps">{kicker}</p>
+        <h1 className="font-display mt-2 text-3xl font-semibold text-zinc-100">{title}</h1>
+        {children && <p className="mt-1.5 max-w-xl text-sm text-zinc-400">{children}</p>}
+      </div>
+      {actions && <div className="relative flex shrink-0 items-center gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+// a section of the Settings page
+function SettingsSection({ icon: Icon, title, children }) {
+  return (
+    <section>
+      <h2 className="font-display mb-3 flex items-center gap-2 text-lg font-semibold text-white"><Icon className="h-4 w-4 text-zinc-500" /> {title}</h2>
+      <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-6">{children}</div>
+    </section>
+  );
+}
+
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -165,7 +196,7 @@ export default function Dashboard() {
     localStorage.setItem('pref_currency', settings.currency);
     setSaveSettingsSuccess(true);
     setTimeout(() => setSaveSettingsSuccess(false), 2000);
-    showToast("Preferences saved successfully!");
+    showToast("Settings saved.");
   };
 
   // Close menu when clicking outside
@@ -191,7 +222,7 @@ export default function Dashboard() {
     try {
       localStorage.removeItem(`archetech_project_${id}`);
       localStorage.removeItem(`archetech_draft_${id}`);
-    } catch (err) {}
+    } catch { /* private mode */ }
 
     // 3. Delete on backend database
     const token = localStorage.getItem('token');
@@ -202,7 +233,7 @@ export default function Dashboard() {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {
-          showToast("Project permanently deleted.");
+          showToast("Project deleted.");
         } else {
           console.error("Failed to delete project on backend");
           fetchProjects(); // Revert on failure
@@ -288,7 +319,7 @@ export default function Dashboard() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (e) {}
+    } catch { /* private mode */ }
     return DEFAULT_REPORTS;
   });
 
@@ -296,7 +327,7 @@ export default function Dashboard() {
     setReports(updatedReports);
     try {
       localStorage.setItem('archetech_saved_reports', JSON.stringify(updatedReports));
-    } catch (e) {}
+    } catch { /* private mode */ }
   };
 
   // Selected Report for View Modal
@@ -333,7 +364,7 @@ export default function Dashboard() {
     });
     saveReportsToStorage(updated);
     setEditingReport(null);
-    showToast("Report updated successfully!");
+    showToast("Report updated.");
   };
 
   // Delete Report
@@ -341,19 +372,9 @@ export default function Dashboard() {
     e.stopPropagation();
     const updated = reports.filter(r => r.id !== id);
     saveReportsToStorage(updated);
-    showToast("Report removed from repository.");
+    showToast("Report deleted.");
   };
 
-  // Share Report (Copy Link)
-  const handleShareReport = (report, e) => {
-    e.stopPropagation();
-    const shareUrl = `${window.location.origin}/dashboard?viewReport=${report.id}`;
-    navigator.clipboard.writeText(shareUrl).then(() => {
-      showToast("Shareable report link copied to clipboard!");
-    }).catch(() => {
-      showToast(`Report link: ${shareUrl}`);
-    });
-  };
 
   // Download PDF directly from Report Record
   const handleDownloadReportPDF = async (report) => {
@@ -376,17 +397,17 @@ export default function Dashboard() {
 
       pdf.setFontSize(10);
       pdf.setTextColor(120, 120, 120);
-      pdf.text(`Date: ${report.date}   |   Classification: ${report.buildingType || 'General'}   |   Code Compliance: ${report.complianceScore || '100%'}`, 20, 43);
+      pdf.text(`${report.date}   |   ${report.buildingType || 'Residential'}${report.projectName ? `   |   ${report.projectName}` : ''}`, 20, 43);
 
       pdf.setFontSize(13);
       pdf.setFont("helvetica", "bold");
       pdf.setTextColor(40, 40, 40);
-      pdf.text("AI Architectural & Compliance Narrative", 20, 56);
+      pdf.text("Summary", 20, 56);
 
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(10);
       pdf.setTextColor(70, 70, 70);
-      const splitText = pdf.splitTextToSize(report.narrative || "No narrative available.", 170);
+      const splitText = pdf.splitTextToSize(report.narrative || "No summary was written for this report.", 170);
       pdf.text(splitText, 20, 64);
 
       if (report.breakdown && report.breakdown.length > 0) {
@@ -394,13 +415,13 @@ export default function Dashboard() {
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(13);
         pdf.setTextColor(40, 40, 40);
-        pdf.text("Bill of Quantities & Material Takeoff", 20, curY);
+        pdf.text("Cost breakdown", 20, curY);
 
         curY += 8;
         pdf.setFontSize(9);
         pdf.setFont("helvetica", "bold");
         pdf.setTextColor(100, 100, 100);
-        pdf.text("ITEM DESCRIPTION", 20, curY);
+        pdf.text("ITEM", 20, curY);
         pdf.text("QUANTITY", 120, curY);
         pdf.text("ESTIMATED COST", 160, curY);
 
@@ -422,20 +443,20 @@ export default function Dashboard() {
           pdf.line(20, curY, 190, curY);
           curY += 7;
           pdf.setFont("helvetica", "bold");
-          pdf.text("TOTAL PROJECT TAKEOFF:", 20, curY);
+          pdf.text("ESTIMATED TOTAL", 20, curY);
           pdf.text(reportMoney(report, report.totalCost).replace('₹', 'Rs ').replace('€', 'EUR '), 160, curY);
         }
       }
 
       pdf.setFontSize(8);
       pdf.setTextColor(150, 150, 150);
-      pdf.text(`Verified by Arch-E-Tech Automated Compliance Engine • ${new Date().toLocaleDateString()}`, 20, 285);
+      pdf.text(`Made with Arch-E-Tech • ${new Date().toLocaleDateString()}. Costs are estimates at standard rates.`, 20, 285);
 
       pdf.save(`${report.name.replace(/\s+/g, '-')}.pdf`);
-      showToast("PDF downloaded successfully!");
+      showToast("PDF downloaded.");
     } catch (e) {
       console.error("PDF generation failed", e);
-      showToast("Could not download PDF. Check connection.");
+      showToast("Couldn't make the PDF. Check your connection and try again.");
     }
   };
 
@@ -484,7 +505,7 @@ export default function Dashboard() {
               activeTab === 'photos' ? 'bg-zinc-900 text-white shadow-[inset_2px_0_0_#c8794a,0_0_18px_-8px_rgba(200,121,74,0.5)]' : 'text-zinc-400 hover:text-white hover:bg-zinc-900/50'
             }`}
           >
-            <Images className="w-4 h-4" /> Saved Photos
+            <Images className="w-4 h-4" /> Photos
           </div>
           <div 
             onClick={() => setActiveTab('settings')}
@@ -497,7 +518,7 @@ export default function Dashboard() {
         </nav>
         <div className="p-4 border-t border-zinc-800">
           <button onClick={handleSignOut} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900/50 font-medium transition-colors">
-            <LogOut className="w-4 h-4" /> Sign Out
+            <LogOut className="w-4 h-4" /> Sign out
           </button>
         </div>
       </aside>
@@ -510,28 +531,21 @@ export default function Dashboard() {
         {/* ========================================================= */}
         {activeTab === 'projects' && (
           <>
-            <header className="sticky top-0 z-20 flex items-end justify-between overflow-hidden border-b border-zinc-800/80 bg-zinc-950/90 px-10 pt-8 pb-6 backdrop-blur-xl">
-              <div className="pointer-events-none absolute -left-20 -top-24 h-56 w-[520px] rounded-full bg-indigo-500/[0.07] blur-3xl" />
-              <div className="relative">
-                <p className="font-mono text-[11px] tracking-[0.25em] text-zinc-500">PROJECTS</p>
-                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.025em] text-zinc-100">Your homes</h1>
-              </div>
-              <div className="relative flex items-center gap-2">
-                <button onClick={openDemo} disabled={demoBusy} title="A finished sample house to explore every feature" className="flex items-center gap-2 rounded-sm border border-zinc-700 px-4 py-2.5 text-sm text-zinc-200 transition-colors hover:bg-zinc-900 disabled:opacity-50">
-                  <DemoIcon className="h-4 w-4" /> {demoBusy ? 'Opening…' : 'Demo house'}
-                </button>
-                <button onClick={() => setImportOpen(true)} className="flex items-center gap-2 rounded-sm border border-zinc-700 px-4 py-2.5 text-sm text-zinc-200 transition-colors hover:bg-zinc-900">
-                  <FileUp className="h-4 w-4" /> Import plan
-                </button>
-                <Link to="/new-project" className="flex items-center gap-2 rounded-sm bg-zinc-200 px-5 py-2.5 text-sm font-semibold text-zinc-950 shadow-[0_0_24px_-6px_rgba(200,121,74,0.55)] transition-colors hover:bg-white">
-                  <Plus className="h-4 w-4" /> New project
-                </Link>
-              </div>
-            </header>
+            <PageHeader kicker="Projects" title="Your homes" actions={<>
+              <button onClick={openDemo} disabled={demoBusy} title="A finished sample house to explore every feature" className="btn-secondary px-4 py-2.5 text-sm">
+                <DemoIcon className="h-4 w-4" /> {demoBusy ? 'Opening…' : 'Demo house'}
+              </button>
+              <button onClick={() => setImportOpen(true)} className="btn-secondary px-4 py-2.5 text-sm">
+                <FileUp className="h-4 w-4" /> Import plan
+              </button>
+              <Link to="/new-project" className="btn-primary px-5 shadow-[0_0_24px_-6px_rgba(200,121,74,0.55)]">
+                <Plus className="h-4 w-4" /> New project
+              </Link>
+            </>} />
 
             {/* the numbers, laid out like a drawing's title block, each saying what it counts */}
             <div className="mx-10 mt-8">
-              <p className="mb-2 font-mono text-[10px] tracking-[0.25em] text-zinc-500">AT A GLANCE</p>
+              <p className="label-caps mb-2">At a glance</p>
               <div className="relative grid grid-cols-2 border border-zinc-800 bg-zinc-950 lg:grid-cols-4">
                 {/* a thin warm line of light along the top edge */}
                 <span className="pointer-events-none absolute inset-x-8 -top-px h-px bg-gradient-to-r from-transparent via-indigo-400/70 to-transparent shadow-[0_0_12px_rgba(200,121,74,0.6)]" />
@@ -558,7 +572,7 @@ export default function Dashboard() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search projects by name..."
+                  placeholder="Search projects"
                   className="w-full bg-zinc-900/80 border border-zinc-800 rounded-xl pl-10 pr-9 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-indigo-500 transition-all"
                 />
                 {searchQuery && (
@@ -582,7 +596,7 @@ export default function Dashboard() {
               {projects.length === 0 ? (
                 <div className="text-center py-20 bg-zinc-900/40 border border-zinc-800/80 rounded-3xl p-8 max-w-lg mx-auto">
                   <Layout className="w-12 h-12 text-zinc-600 mx-auto mb-4" />
-                  <h3 className="text-lg font-bold text-white mb-2">No homes yet</h3>
+                  <h3 className="font-display text-lg font-semibold text-white mb-2">No homes yet</h3>
                   <p className="text-zinc-400 text-xs leading-relaxed mb-6">
                     Describe your house in a sentence and get a plan, 3D model and costs in seconds. Or open the demo house: a finished home with every feature filled in, to look around first.
                   </p>
@@ -599,7 +613,7 @@ export default function Dashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {projects
                     .filter(p => (p.name || '').toLowerCase().includes(searchQuery.toLowerCase()))
-                    .map((project, index) => (
+                    .map((project) => (
                     <div 
                       key={project.id} 
                       role="link"
@@ -638,13 +652,13 @@ export default function Dashboard() {
                                 onClick={(e) => handleDuplicate(project.id, e)}
                                 className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors text-left font-medium"
                               >
-                                <Copy className="w-3.5 h-3.5 text-indigo-400" /> Duplicate Model
+                                <Copy className="w-3.5 h-3.5 text-indigo-400" /> Duplicate
                               </button>
                               <button 
                                 onClick={(e) => handleDelete(project.id, e)}
                                 className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-red-400 hover:text-red-300 hover:bg-red-950/40 transition-colors text-left border-t border-zinc-800 font-medium"
                               >
-                                <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
                               </button>
                             </div>
                           )}
@@ -656,7 +670,7 @@ export default function Dashboard() {
                             to={`/studio?projectId=${project.id}`}
                             className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold shadow-lg hover:bg-zinc-200 transition-colors flex items-center gap-1.5"
                           >
-                            <Eye className="w-3.5 h-3.5" /> Open Studio
+                            <Eye className="w-3.5 h-3.5" /> Open in studio
                           </Link>
                         </div>
                       </div>
@@ -664,7 +678,7 @@ export default function Dashboard() {
                       {/* Card Body */}
                       <div className="p-5 flex-1 flex flex-col justify-between">
                         <div>
-                          <h3 className="text-base font-bold text-white mb-1 truncate" title={project.name}>
+                          <h3 className="font-display text-base font-semibold text-white mb-1 truncate" title={project.name}>
                             {project.name}
                           </h3>
                           <div className="flex items-center gap-3 text-[11px] text-zinc-400 font-mono mb-4">
@@ -682,7 +696,7 @@ export default function Dashboard() {
                             to={`/studio?projectId=${project.id}`} 
                             className="whitespace-nowrap text-xs font-bold text-white hover:text-indigo-400 flex items-center gap-1 transition-colors group-hover:translate-x-0.5"
                           >
-                            Open Studio <ArrowRight className="w-3.5 h-3.5 text-indigo-400" />
+                            Open in studio <ArrowRight className="w-3.5 h-3.5 text-indigo-400" />
                           </Link>
                           
                           <div className="flex items-center gap-1.5">
@@ -703,7 +717,7 @@ export default function Dashboard() {
                             <Link 
                               to={`/war-room?projectId=${project.id}`} 
                               className="p-1.5 rounded-lg bg-zinc-800/80 text-zinc-400 hover:text-blue-300 hover:bg-blue-950/40 border border-zinc-700/60 transition-colors text-xs" 
-                              title="Collaborative War Room"
+                              title="War room"
                             >
                               <LayoutDashboard className="w-3.5 h-3.5" />
                             </Link>
@@ -720,14 +734,13 @@ export default function Dashboard() {
         )}
 
         {/* ========================================================= */}
-        {/* REPORTS REPOSITORY TAB (Fully Interactive!)               */}
+        {/* PHOTOS TAB                                                */}
         {/* ========================================================= */}
         {activeTab === 'photos' && (
           <>
-            <header className="px-10 py-8 sticky top-0 bg-black/80 backdrop-blur-md z-10 border-b border-zinc-900">
-              <h1 className="text-2xl font-semibold text-white tracking-tight">Saved Photos</h1>
-              <p className="text-sm text-zinc-400 mt-1">Renders you kept from Photo Render and Concept Viz, across all your projects.</p>
-            </header>
+            <PageHeader kicker="Photos" title="Saved photos">
+              Room photos and concept renders you kept, from every project.
+            </PageHeader>
             <div className="px-10 py-8">
               <PhotoGallery />
             </div>
@@ -736,35 +749,27 @@ export default function Dashboard() {
 
         {activeTab === 'reports' && (
           <>
-            <header className="px-10 py-8 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur-md z-10 border-b border-zinc-900">
-              <div>
-                <h1 className="text-2xl font-semibold text-white tracking-tight">Saved Architectural Reports</h1>
-                <p className="text-sm text-zinc-400 mt-1">View comprehensive structural audits, cost takeoffs, and code compliance records.</p>
-              </div>
-              <button 
-                onClick={() => {
-                  if (projects.length > 0) {
-                    navigate(`/studio?projectId=${projects[0].id}`);
-                  } else {
-                    navigate('/new-project');
-                  }
-                }}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-full font-medium transition-colors text-sm shadow-[0_0_20px_rgba(99,102,241,0.3)]"
+            <PageHeader kicker="Reports" title="Saved reports" actions={
+              <button
+                onClick={() => navigate(projects.length > 0 ? `/studio?projectId=${projects[0].id}` : '/new-project')}
+                className="btn-primary px-5"
               >
-                <Plus className="w-4 h-4" /> Export New Report from Studio
+                <Plus className="w-4 h-4" /> New report in the studio
               </button>
-            </header>
+            }>
+              PDF reports made in the studio: the plan, a written summary and the cost breakdown.
+            </PageHeader>
 
             <div className="p-10">
-              <div className="bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl">
+              <div className="bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800">
                     <tr>
-                      <th className="px-6 py-4 font-semibold text-xs uppercase tracking-wider">Report Name</th>
-                      <th className="px-6 py-4 font-semibold text-xs uppercase tracking-wider">Building Classification</th>
-                      <th className="px-6 py-4 font-semibold text-xs uppercase tracking-wider">Date</th>
-                      <th className="px-6 py-4 font-semibold text-xs uppercase tracking-wider">File Size</th>
-                      <th className="px-6 py-4 font-semibold text-xs uppercase tracking-wider text-right">Actions</th>
+                      <th className="px-6 py-3.5 label-caps">Report</th>
+                      <th className="px-6 py-3.5 label-caps">Type</th>
+                      <th className="px-6 py-3.5 label-caps">Date</th>
+                      <th className="px-6 py-3.5 label-caps">Estimate</th>
+                      <th className="px-6 py-3.5 label-caps text-right"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/80">
@@ -775,51 +780,47 @@ export default function Dashboard() {
                             <FileText className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="font-semibold text-white">{report.name}</div>
-                            <div className="text-[11px] text-zinc-500">Project: {report.projectName || 'Active Model'}</div>
+                            <div className="flex items-center gap-2 whitespace-nowrap font-semibold text-white">
+                              {report.name}
+                              {report.sample && <span className="shrink-0 rounded-sm border border-zinc-700 px-1.5 py-px text-[10px] font-medium text-zinc-400">Sample</span>}
+                            </div>
+                            {report.projectName && <div className="text-[11px] text-zinc-500">{report.projectName}</div>}
                           </div>
                         </td>
                         <td className="px-6 py-4 text-zinc-300">
-                          <span className="px-2.5 py-1 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800 text-xs font-mono">
+                          <span className="whitespace-nowrap rounded-sm border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300">
                             {report.buildingType || 'Residential'}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-zinc-400 text-xs font-mono">{report.date}</td>
-                        <td className="px-6 py-4 text-zinc-400 text-xs font-mono">{report.size}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-zinc-400 text-xs font-mono">{report.date}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-zinc-300 text-xs font-mono">{report.totalCost != null ? reportMoney(report, report.totalCost) : '—'}</td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-end gap-1.5">
                             <button 
                               onClick={() => setViewingReport(report)}
-                              className="p-2 text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors flex items-center gap-1 text-xs" 
-                              title="View Full Report"
+                              className="btn-secondary px-2.5 py-1.5" 
+                              title="Read the report"
                             >
                               <Eye className="w-3.5 h-3.5 text-indigo-400" /> View
                             </button>
                             <button 
                               onClick={(e) => openEditReport(report, e)}
-                              className="p-2 text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors flex items-center gap-1 text-xs" 
-                              title="Edit Report"
+                              className="btn-secondary px-2.5 py-1.5" 
+                              title="Change the title, type or summary"
                             >
-                              <Edit2 className="w-3.5 h-3.5 text-amber-400" /> Edit
-                            </button>
-                            <button 
-                              onClick={(e) => handleShareReport(report, e)}
-                              className="p-2 text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors flex items-center gap-1 text-xs" 
-                              title="Share Report"
-                            >
-                              <Share2 className="w-3.5 h-3.5 text-emerald-400" /> Share
+                              <Edit2 className="w-3.5 h-3.5 text-zinc-400" /> Edit
                             </button>
                             <button 
                               onClick={() => handleDownloadReportPDF(report)}
-                              className="p-2 text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors flex items-center gap-1 text-xs" 
-                              title="Download PDF"
+                              className="btn-secondary px-2.5 py-1.5" 
+                              title="Download as a PDF to send"
                             >
-                              <Download className="w-3.5 h-3.5 text-blue-400" /> PDF
+                              <Download className="w-3.5 h-3.5 text-zinc-400" /> PDF
                             </button>
                             <button 
                               onClick={(e) => handleDeleteReport(report.id, e)}
-                              className="p-2 text-red-400 hover:text-red-300 bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 rounded-lg transition-colors ml-1 text-xs" 
-                              title="Delete Report"
+                              className="ml-1 rounded-md border border-red-900/40 bg-red-950/20 p-2 text-red-400 transition-colors hover:bg-red-950/40 hover:text-red-300" 
+                              title="Delete this report"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -832,8 +833,8 @@ export default function Dashboard() {
                 {reports.length === 0 && (
                   <div className="p-16 text-center text-zinc-500">
                     <FileText className="w-10 h-10 mx-auto text-zinc-700 mb-3" />
-                    <p className="text-sm font-medium text-zinc-300">No reports generated yet</p>
-                    <p className="text-xs text-zinc-500 mt-1">Open your project in the Studio and click "PDF Report" to export a structural audit.</p>
+                    <p className="font-display text-base font-semibold text-zinc-200">No reports yet</p>
+                    <p className="text-xs text-zinc-500 mt-1">In the studio, open Share &amp; export and choose PDF Report.</p>
                   </div>
                 )}
               </div>
@@ -846,98 +847,71 @@ export default function Dashboard() {
         {/* ========================================================= */}
         {activeTab === 'settings' && (
           <>
-            <header className="px-10 py-8 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur-md z-10 border-b border-zinc-900">
-              <div>
-                <h1 className="text-2xl font-semibold text-white tracking-tight">Platform Settings</h1>
-                <p className="text-sm text-zinc-400 mt-1">Manage your account, preferences, and API integrations.</p>
-              </div>
-            </header>
-            <div className="p-10 max-w-4xl space-y-8">
-              
-              {/* Account Settings */}
-              <section>
-                <h2 className="text-lg font-medium text-white mb-4 flex items-center gap-2"><User className="w-5 h-5 text-zinc-400" /> Account Details</h2>
-                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-6 grid grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-2">Display Name</label>
-                    <input type="text" defaultValue="Architect User" className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 transition-colors" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-2">Email Address</label>
-                    <input type="email" defaultValue="architect@studio.com" disabled className="w-full bg-zinc-900/50 border border-zinc-800 rounded-lg px-4 py-2.5 text-zinc-500 cursor-not-allowed" />
-                  </div>
-                </div>
-              </section>
+            <PageHeader kicker="Settings" title="Settings">
+              Units and currency for every project, and the account you are signed in with.
+            </PageHeader>
+            <div className="p-10 max-w-3xl space-y-8">
 
-              {/* Preferences */}
-              <section>
-                <h2 className="text-lg font-medium text-white mb-4 flex items-center gap-2"><Globe className="w-5 h-5 text-zinc-400" /> Studio Preferences</h2>
-                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-6 grid grid-cols-2 gap-6">
+              <SettingsSection icon={Globe} title="Units and currency">
+                <div className="grid grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-2">Measurement System</label>
-                    <select 
+                    <label htmlFor="pref-measurement" className="label-caps mb-2 block">Measurements</label>
+                    <select
+                      id="pref-measurement"
                       value={settings.measurement}
                       onChange={(e) => setSettings({...settings, measurement: e.target.value})}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 transition-colors appearance-none"
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
                     >
-                      <option value="metric">Metric (Meters & Centimeters)</option>
-                      <option value="imperial">Imperial (Feet & Inches)</option>
+                      <option value="imperial">Feet and inches</option>
+                      <option value="metric">Metres</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-2">Default Currency (Cost Estimation)</label>
-                    <select 
+                    <label htmlFor="pref-currency" className="label-caps mb-2 block">Currency for costs</label>
+                    <select
+                      id="pref-currency"
                       value={settings.currency}
                       onChange={(e) => setSettings({...settings, currency: e.target.value})}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 transition-colors appearance-none"
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
                     >
-                      <option value="INR">INR (₹)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
+                      <option value="INR">Indian rupee (₹)</option>
+                      <option value="USD">US dollar ($)</option>
+                      <option value="EUR">Euro (€)</option>
                     </select>
                   </div>
                 </div>
-              </section>
+                <p className="mt-4 text-xs text-zinc-500">Areas, lengths and costs across the app use these. Other currencies are converted at a fixed, rough rate.</p>
+              </SettingsSection>
 
-              {/* API Integrations */}
-              <section>
-                <h2 className="text-lg font-medium text-white mb-4 flex items-center gap-2"><Key className="w-5 h-5 text-zinc-400" /> API Integrations</h2>
-                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-6 space-y-6">
-                  <div className="flex items-start justify-between border-b border-zinc-800 pb-6">
-                    <div>
-                      <h3 className="text-sm font-medium text-white mb-1 flex items-center gap-2">
-                        Groq API (Llama 3) 
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">System Default</span>
-                      </h3>
-                      <p className="text-xs text-zinc-500 max-w-md">Powers the architectural layout generation and the Code Compliance RAG chatbot.</p>
-                    </div>
-                    <button disabled className="px-4 py-2 bg-zinc-900 text-zinc-500 rounded-lg text-sm font-medium border border-zinc-800 cursor-not-allowed">Connected</button>
+              <SettingsSection icon={User} title="Account">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="label-caps">Signed in as</p>
+                    <p className="mt-1 text-sm text-white">{signedInEmail() || 'Your account'}</p>
                   </div>
-                  
-                  <div className="flex items-start justify-between border-b border-zinc-800 pb-6">
-                    <div>
-                      <h3 className="text-sm font-medium text-white mb-1">OpenAI API (Custom)</h3>
-                      <p className="text-xs text-zinc-500 max-w-md">Override the system default and use your own OpenAI API key for generation tasks.</p>
-                    </div>
-                    <button className="px-4 py-2 bg-white text-black hover:bg-zinc-200 rounded-lg text-sm font-medium transition-colors">Connect Key</button>
-                  </div>
+                  <button onClick={handleSignOut} className="btn-secondary px-4 py-2">
+                    <LogOut className="h-3.5 w-3.5" /> Sign out
+                  </button>
+                </div>
+              </SettingsSection>
 
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="text-sm font-medium text-white mb-1">Pollinations AI Engine</h3>
-                      <p className="text-xs text-zinc-500 max-w-md">Realtime photorealistic architectural synthesis and virtual room staging engine.</p>
-                    </div>
-                    <span className="px-3 py-1 bg-emerald-500/10 text-emerald-400 rounded-lg text-xs font-bold border border-emerald-500/20">Active (Free)</span>
+              <SettingsSection icon={Sparkles} title="AI services">
+                <div className="divide-y divide-zinc-800">
+                  <div className="pb-4">
+                    <h3 className="text-sm font-medium text-white">Plans, edits and advice</h3>
+                    <p className="mt-1 max-w-lg text-xs text-zinc-500">Writing plans from a brief, edits in plain words, the interior designer and budget advice use language models on Groq.</p>
+                  </div>
+                  <div className="pt-4">
+                    <h3 className="text-sm font-medium text-white">Room photos and concept renders</h3>
+                    <p className="mt-1 max-w-lg text-xs text-zinc-500">Made by an image model from the room or plan you send.</p>
                   </div>
                 </div>
-              </section>
-              
+                <p className="mt-4 text-xs text-zinc-500">Both are set up on the server, so there are no keys to add here.</p>
+              </SettingsSection>
+
               <div className="flex justify-end pt-4">
-                <button 
-                  onClick={handleSaveSettings}
-                  className={`px-6 py-2.5 rounded-lg font-medium transition-colors shadow-lg ${saveSettingsSuccess ? 'bg-emerald-500 hover:bg-emerald-600 text-white' : 'bg-indigo-500 hover:bg-indigo-600 text-white'}`}
-                >
-                  {saveSettingsSuccess ? 'Saved!' : 'Save Changes'}
+                <button onClick={handleSaveSettings} className="btn-primary px-6">
+                  {saveSettingsSuccess ? <><Check className="h-4 w-4" /> Saved</> : 'Save settings'}
                 </button>
               </div>
             </div>
@@ -949,23 +923,21 @@ export default function Dashboard() {
       {/* MODAL 1: VIEW FULL REPORT MODAL                           */}
       {/* ========================================================= */}
       {viewingReport && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
-          <div className="bg-zinc-950 border border-zinc-800 w-full max-w-3xl rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in duration-200"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setViewingReport(null); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="report-title" className="bg-zinc-950 border border-zinc-800 w-full max-w-3xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
             
             {/* Modal Header */}
-            <div className="p-6 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white tracking-tight">{viewingReport.name}</h2>
-                  <p className="text-xs text-zinc-400 font-mono">Date: {viewingReport.date} • Classification: {viewingReport.buildingType || 'Residential'}</p>
-                </div>
+            <div className="px-6 py-5 border-b border-zinc-800 flex items-start justify-between gap-4">
+              <div>
+                <p className="label-caps">{viewingReport.sample ? 'Sample report' : 'Report'}</p>
+                <h2 id="report-title" className="font-display mt-1.5 text-xl font-semibold text-white">{viewingReport.name}</h2>
+                <p className="mt-1 text-xs text-zinc-500">{viewingReport.date} · {viewingReport.buildingType || 'Residential'}</p>
               </div>
               <button 
                 onClick={() => setViewingReport(null)}
-                className="text-zinc-500 hover:text-white p-2 rounded-lg hover:bg-zinc-800 transition-colors"
+                aria-label="Close"
+                className="text-zinc-500 hover:text-white p-1.5 rounded-md hover:bg-zinc-800 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -974,54 +946,37 @@ export default function Dashboard() {
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-6 custom-scrollbar">
               
-              {/* Compliance & Key Badges */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
-                  <span className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold flex items-center gap-1.5 mb-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Code Compliance
-                  </span>
-                  <span className="text-xl font-bold text-emerald-400">{viewingReport.complianceScore || '100%'} Pass</span>
-                  <p className="text-[10px] text-zinc-500 mt-1">IBC 2024 & NBC Certified</p>
-                </div>
-                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
-                  <span className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold flex items-center gap-1.5 mb-1">
-                    <Calculator className="w-3.5 h-3.5 text-indigo-400" /> Est. Construction
-                  </span>
-                  <span className="text-xl font-bold text-white">
-                    {reportMoney(viewingReport, viewingReport.totalCost ?? viewingReport.costs?.total ?? 0)}
-                  </span>
-                  <p className="text-[10px] text-zinc-500 mt-1">Includes 10% contingency</p>
-                </div>
-                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
-                  <span className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold flex items-center gap-1.5 mb-1">
-                    <Sun className="w-3.5 h-3.5 text-amber-400" /> Daylighting Score
-                  </span>
-                  <span className="text-xl font-bold text-amber-300">Optimal (84%)</span>
-                  <p className="text-[10px] text-zinc-500 mt-1">South/East window exposure</p>
-                </div>
+              {/* the figures the report actually holds */}
+              <div className="grid grid-cols-3 border border-zinc-800 rounded-xl">
+                {[
+                  ['Estimated cost', reportMoney(viewingReport, viewingReport.totalCost ?? viewingReport.costs?.total ?? 0), 'At standard rates for the plan'],
+                  ['Project', viewingReport.projectName || 'This project', viewingReport.elementCount ? `${viewingReport.elementCount} items on the plan` : 'The house it covers'],
+                  ['Cost lines', String(viewingReport.breakdown?.length || 0), 'Counted in the breakdown below'],
+                ].map(([k, v, hint], i) => (
+                  <div key={k} className={`p-4 ${i ? 'border-l border-zinc-800' : ''}`}>
+                    <p className="label-caps">{k}</p>
+                    <p className="mt-1.5 truncate text-lg font-semibold text-white" title={v}>{v}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">{hint}</p>
+                  </div>
+                ))}
               </div>
 
-              {/* AI Narrative Section */}
               <div>
-                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" /> AI Executive Architectural Narrative
-                </h3>
-                <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 text-xs text-zinc-300 leading-relaxed font-sans">
-                  {viewingReport.narrative || "Comprehensive structural assessment completed with zero code infractions."}
+                <h3 className="label-caps mb-2">Summary</h3>
+                <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 text-sm text-zinc-300 leading-relaxed">
+                  {viewingReport.narrative || "No summary was written for this report."}
                 </div>
               </div>
 
               {/* Takeoff Table */}
               {viewingReport.breakdown && viewingReport.breakdown.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
-                    <Calculator className="w-3.5 h-3.5 text-emerald-400" /> Bill of Quantities & Material Costs
-                  </h3>
+                  <h3 className="label-caps mb-2">Cost breakdown</h3>
                   <div className="bg-zinc-900/40 border border-zinc-800 rounded-xl overflow-hidden">
                     <table className="w-full text-left text-xs font-mono">
                       <thead className="bg-zinc-900 text-zinc-400 border-b border-zinc-800">
                         <tr>
-                          <th className="px-4 py-2.5 font-semibold">Item Specification</th>
+                          <th className="px-4 py-2.5 font-semibold">Item</th>
                           <th className="px-4 py-2.5 font-semibold">Qty</th>
                           <th className="px-4 py-2.5 font-semibold text-right">Cost</th>
                         </tr>
@@ -1043,20 +998,14 @@ export default function Dashboard() {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-6 border-t border-zinc-800 bg-zinc-900/50 flex items-center justify-between">
-              <span className="text-xs text-zinc-500 font-mono">Report ID: {viewingReport.id}</span>
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={() => handleDownloadReportPDF(viewingReport)}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs transition-colors flex items-center gap-1.5 shadow-lg"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download Full PDF
-                </button>
-                <button 
-                  onClick={() => setViewingReport(null)}
-                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-medium text-xs transition-colors"
-                >
+            <div className="px-6 py-4 border-t border-zinc-800 flex items-center justify-between">
+              <span className="text-[11px] text-zinc-500">Costs are estimates, not a contractor's quote.</span>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setViewingReport(null)} className="btn-secondary px-4 py-2">
                   Close
+                </button>
+                <button onClick={() => handleDownloadReportPDF(viewingReport)} className="btn-primary px-4 py-2 text-xs">
+                  <Download className="w-3.5 h-3.5" /> Download PDF
                 </button>
               </div>
             </div>
@@ -1069,34 +1018,37 @@ export default function Dashboard() {
       {/* MODAL 2: EDIT REPORT MODAL                                */}
       {/* ========================================================= */}
       {editingReport && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
-          <div className="bg-zinc-950 border border-zinc-800 w-full max-w-lg rounded-3xl shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
-              <div className="flex items-center gap-2.5">
-                <Edit2 className="w-5 h-5 text-amber-400" />
-                <h3 className="text-base font-bold text-white">Edit Architectural Report</h3>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in duration-200"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingReport(null); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-report-title" className="bg-zinc-950 border border-zinc-800 w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-5">
+            <div className="flex items-start justify-between pb-4 border-b border-zinc-800">
+              <div>
+                <p className="label-caps">Report</p>
+                <h2 id="edit-report-title" className="font-display mt-1.5 text-xl font-semibold text-white">Edit report</h2>
               </div>
-              <button onClick={() => setEditingReport(null)} className="text-zinc-500 hover:text-white">
+              <button onClick={() => setEditingReport(null)} aria-label="Close" className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">Report Title</label>
+              <label htmlFor="edit-report-name" className="label-caps mb-1.5 block">Title</label>
               <input 
+                id="edit-report-name"
                 type="text" 
                 value={editFormData.name}
                 onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-amber-400 transition-colors"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">Building Classification</label>
+              <label htmlFor="edit-report-type" className="label-caps mb-1.5 block">Type</label>
               <select 
+                id="edit-report-type"
                 value={editFormData.buildingType}
                 onChange={(e) => setEditFormData({ ...editFormData, buildingType: e.target.value })}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-amber-400 transition-colors"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
               >
                 <option value="Luxury Residential">Luxury Residential</option>
                 <option value="Contemporary Single-Family">Contemporary Single-Family</option>
@@ -1107,27 +1059,22 @@ export default function Dashboard() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">Architect's Remarks & Directives</label>
+              <label htmlFor="edit-report-notes" className="label-caps mb-1.5 block">Summary</label>
               <textarea 
+                id="edit-report-notes"
                 rows={4}
                 value={editFormData.narrative}
                 onChange={(e) => setEditFormData({ ...editFormData, narrative: e.target.value })}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-amber-400 transition-colors resize-none font-sans"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors resize-none font-sans"
               />
             </div>
 
             <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-3">
-              <button 
-                onClick={() => setEditingReport(null)}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
-              >
+              <button onClick={() => setEditingReport(null)} className="btn-secondary px-4 py-2">
                 Cancel
               </button>
-              <button 
-                onClick={handleSaveReportEdit}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-black transition-colors shadow-lg"
-              >
-                Save Changes
+              <button onClick={handleSaveReportEdit} className="btn-primary px-5 py-2 text-xs">
+                Save changes
               </button>
             </div>
           </div>

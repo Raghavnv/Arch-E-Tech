@@ -102,7 +102,7 @@ export default function InteriorDesigner({ elements, floor = 1, onApply, onExter
       <div className="flex max-h-[92vh] w-[min(1040px,100%)] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl" role="dialog" aria-label="AI Interior Designer">
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Sparkles className="h-4 w-4 text-indigo-400" /> AI Interior Designer</h3>
+            <h3 className="font-display flex items-center gap-2 text-base font-semibold text-white"><Sparkles className="h-4 w-4 text-indigo-400" /> AI Interior Designer</h3>
             <p className="text-[11px] text-zinc-500">Describe the interior in your own words. Every detail is read, and each one is reported back.</p>
           </div>
           <button onClick={onClose} disabled={busy} className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-white disabled:opacity-40" aria-label="Close"><X className="h-4 w-4" /></button>

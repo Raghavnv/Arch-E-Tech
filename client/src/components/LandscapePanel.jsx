@@ -118,7 +118,7 @@ export default function LandscapePanel({ elements, site, onSave, onClose }) {
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm" onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
         <header className="flex items-center justify-between gap-3 border-b border-zinc-800 px-5 py-3">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Trees className="h-4 w-4 text-emerald-400" /> Garden & landscape</h2>
+          <h2 className="font-display flex items-center gap-2 text-base font-semibold text-white"><Trees className="h-4 w-4 text-indigo-400" /> Garden & landscape</h2>
           <div className="flex items-center gap-2">
             <button onClick={() => set({ seed: Math.floor(Math.random() * 1e6) })} className="btn-secondary px-3 py-1.5 text-xs"><Shuffle className="h-3.5 w-3.5" /> Another layout</button>
             <button onClick={csv} disabled={!!r.error} className="btn-secondary px-3 py-1.5 text-xs"><Download className="h-3.5 w-3.5" /> List</button>
