@@ -16,6 +16,7 @@ import base64
 import io
 import os
 import random
+import re
 
 import requests
 from PIL import Image
@@ -194,6 +195,214 @@ BALANCE = ("Furnish the whole room: consider every wall, every corner, the windo
            "roughly half the floor left open, no furniture blocking doors or windows, no clutter.")
 
 
+# ---------------------------------------------------------------------------------------------- the owner's words
+# Image models give most weight to what comes first and to concrete, visual words. So the owner's own
+# phrases go first, one requirement each; the room's real finishes (from the plan) come next unless the
+# owner described that surface; default furniture only fills what the owner didn't name, and what they
+# don't want is left out of the defaults and stated plainly.
+SURFACES = {  # which part of the room a phrase describes
+    "walls": r"\bwalls?\b|paint|wallpaper|panell?ing|cladding|accent|feature\s+wall|backdrop",
+    "floor": r"\bfloor|flooring|tiles?\b|parquet|marble\s+floor|carpet(?:ed)?\s+floor",
+    "ceiling": r"ceiling|cove|false\s+ceiling|beams",
+    "light": r"chandelier|pendant|spot\s?lights?|down\s?lights?|track\s+light|lantern|\bfan\b",
+    "windows": r"curtains?|drapes?|sheers?|blinds?|shutters?|window\s+frames?|\bframes?\b",
+}
+DECOR = [  # pieces in the default lists that aren't catalogue furniture: (words, key)
+    (r"\brugs?\b|dhurrie|carpet", "rug"), (r"curtains?|drapes?|sheers?", "curtains"), (r"\bplants?\b|palms?|bonsai", "plant"),
+    (r"\btv\b|television|media\s+wall", "tv"), (r"wall\s+art|art\b|paintings?", "art"), (r"\blamps?\b", "lamp"),
+    (r"pendant|chandelier", "pendant"), (r"mirror", "mirror"), (r"bathtub|\btub\b", "bathtub"), (r"stools?", "stool"),
+    (r"island", "island"), (r"desk", "desk"), (r"armchair|reading\s+chair|accent\s+chair", "armchair"),
+]
+NEGATION = r"\b(?:no|without|not|never|avoid|skip|don'?t\s+(?:want|need|add|include|put)|do\s+not\s+(?:want|need|add|include|put)|leave\s+out|remove|minus|nothing)\b"
+
+
+def _decor_keys(text: str) -> set:
+    import edit_intents as ei
+    import plan_editor as pe
+    keys = {k for pat, k in DECOR if re.search(pat, text, re.I)}
+    t, _ = ei._furniture_in(text.lower())
+    if t:
+        keys.add(pe._family(t) or t.replace("furniture_", ""))
+        if "sofa" in t or "sectional" in t:
+            keys.add("sofa")
+    if re.search(r"\bbed\b", text, re.I) and not re.search(r"bedside", text, re.I):
+        keys.add("bed")
+    return keys
+
+
+def photo_brief(user_prompt: str | None) -> dict:
+    """The owner's words for one room picture: the phrases that must show ("musts"), what must not
+    ("avoid"), which surfaces they described ("covers") and which pieces they named ("named")."""
+    out = {"musts": [], "avoid": [], "covers": set(), "named": set(), "avoid_keys": set()}
+    text = re.sub(r"\s+", " ", (user_prompt or "").strip())
+    if not text:
+        return out
+    for clause in re.split(r"(?<!\d)[.;!?\n]+\s*|,\s*(?=(?:and\s+)?(?:a|an|the|some|two|three|no|with|without|plus|lots|plenty)\b)|\s+and\s+(?=(?:a|an|no|some|two|three)\b)", text):
+        c = clause.strip(" ,.-")
+        c = re.sub(r"^(?:i\s+(?:want|would\s+like|need|prefer)|we\s+(?:want|would\s+like|need)|please|make\s+it|add|include|put|give\s+it|let'?s\s+have|there\s+should\s+be|it\s+should\s+have)\s+", "", c, flags=re.I)
+        if not c or len(c) < 3:
+            continue
+        neg = re.match(NEGATION + r"\s*(?:any\s+|a\s+|an\s+|the\s+)?(.+)", c, re.I)
+        if neg:
+            what = neg.group(1).strip()
+            out["avoid"].append(what)
+            out["avoid_keys"] |= _decor_keys(what)
+            continue
+        out["musts"].append(" ".join(c.split()[:30]))
+        for surface, pat in SURFACES.items():
+            if re.search(pat, c, re.I):
+                out["covers"].add(surface)
+        out["named"] |= _decor_keys(c)
+    return out
+
+
+def _default_items(items: str, brief: dict) -> str:
+    """The usual furniture list without what the owner named themselves or doesn't want."""
+    keep = []
+    for item in re.split(r",\s*", items):
+        # "a coffee table on a rug": the piece is the head, the rest is where it goes
+        parts = re.split(r"\s+(?=(?:on|under|by|with|facing|opposite|above|in|against|centred|beside|near|along|grouped)\s)", item, maxsplit=1)
+        head, tail = parts[0], (parts[1] if len(parts) > 1 else "")
+        keys = _decor_keys(head)
+        if keys & (brief["named"] | brief["avoid_keys"]):
+            continue
+        if tail and _decor_keys(tail) & brief["avoid_keys"]:
+            item = head
+        if "curtains" in keys and brief.get("has_treatment"):
+            continue
+        if "curtains" in keys and "windows" in brief["covers"]:
+            continue
+        if "pendant" in keys and "light" in brief["covers"]:
+            continue
+        keep.append(item)
+    return ", ".join(keep)
+
+
+def _musts_sentence(kind: str, brief: dict) -> str:
+    if not brief["musts"]:
+        return ""
+    listed = "; ".join(f"({i}) {m}" for i, m in enumerate(brief["musts"], 1))
+    return (f"The owner asked for the following, and every item must be clearly visible in the picture exactly as "
+            f"described, with the colours, materials, counts and positions given: {listed}. ")
+
+
+def _avoid_sentence(brief: dict) -> str:
+    if not brief["avoid"]:
+        return ""
+    return "Leave these out entirely, there must be none in the picture: " + ", ".join(brief["avoid"]) + ". "
+
+
+# ---------------------------------------------------------------------------------------------- the plan's finishes
+FLOOR_WORDS = {
+    "oak": "light oak wood plank floor", "walnut": "dark walnut wood plank floor", "greyoak": "grey-washed oak plank floor",
+    "teak": "honey teak wood plank floor", "herringbone": "oak herringbone parquet floor", "chevron": "oak chevron parquet floor",
+    "woodtile": "wood-look porcelain plank tiles", "marble_white": "polished white Italian marble floor",
+    "marble_black": "polished black marble floor", "marble_beige": "polished beige marble floor", "granite": "polished granite floor",
+    "kota": "blue-grey Kota stone floor", "terrazzo": "terrazzo floor with stone chips", "concrete": "smooth polished concrete floor",
+    "vitrified": "large pale vitrified tile floor", "vitrified_grey": "large grey vitrified tile floor",
+    "moroccan": "patterned Moroccan encaustic tile floor", "hexagon": "hexagonal tile floor", "checker": "black and white checkerboard tile floor",
+    "terracotta": "terracotta tile floor", "mosaic": "small mosaic tile floor", "athangudi": "colourful Athangudi tile floor",
+}
+WALL_WORDS = {
+    "mat_brick": "exposed red brick", "mat_oak_slats": "vertical oak slat panelling", "mat_concrete": "smooth exposed concrete",
+    "mat_plaster": "textured lime plaster", "mat_slate": "dark slate cladding", "mat_marble": "white marble cladding",
+    "mat_subway": "white subway tiles", "mat_fluted_wood": "fluted wood panelling", "mat_sage": "sage green paint",
+    "mat_terracotta": "terracotta tile cladding", "mat_plain": "plain white paint", "wood_oak_h": "horizontal oak wood panelling",
+    "wood_walnut_v": "vertical walnut slat panelling", "wood_teak_h": "horizontal teak wood panelling",
+    "wood_pine_white": "white-washed pine panelling", "wood_reclaimed": "reclaimed wood plank cladding",
+    "wood_ebony_v": "dark ebony vertical wood panelling", "wp_botanical": "botanical leaf-print wallpaper",
+    "wp_diamond": "geometric diamond-pattern wallpaper", "wp_stripe": "striped wallpaper", "wp_damask": "classic damask wallpaper",
+    "wp_deco": "gold art deco fan-pattern wallpaper", "wp_palm": "tropical palm-leaf wallpaper", "wp_grasscloth": "textured grasscloth wallpaper",
+    "clad_stacked": "stacked natural stone cladding", "clad_whitebrick": "white-painted brick", "clad_marble_slab": "book-matched marble slab cladding",
+}
+CEILING_WORDS = {
+    "plain": "a flat white ceiling", "cove": "a false ceiling with a recessed cove and hidden warm LED strip",
+    "tray": "a stepped tray ceiling with hidden lighting", "coffered": "a white coffered ceiling",
+    "wood": "a warm wooden slat ceiling", "pop": "a round POP false ceiling with a hidden light ring",
+    "beams": "exposed dark timber ceiling beams", "peripheral": "a peripheral false ceiling band with downlights",
+    "backlit": "a glowing backlit stretch ceiling panel", "wave": "a curved wave-pattern wooden ceiling",
+    "coffered_wood": "a wooden coffered ceiling",
+}
+LIGHT_WORDS = {
+    "flush": "a flush ceiling light", "chandelier": "a statement chandelier", "pendant": "pendant lights",
+    "spots": "recessed spotlights", "fan": "a ceiling fan", "ring": "a large ring pendant light", "crystal": "a crystal chandelier",
+    "globes": "a cluster of glass globe pendants", "linear": "a linear pendant light", "track": "black track spotlights",
+    "lantern": "lantern pendants",
+}
+TREATMENT_WORDS = {"curtains": "full-length curtains", "sheer": "floor-length sheer curtains", "blinds": "wooden venetian blinds",
+                   "roman": "roman blinds", "roller": "roller blinds"}
+FRAME_WORDS = {"black": "slim black window frames", "white": "white window frames", "wood": "wooden window frames",
+               "bronze": "bronze window frames", "grey": "grey aluminium window frames"}
+
+
+def colour_name(hex_: str) -> str:
+    """'#a3b18a' -> 'sage green': the nearest named colour, by a perceptually weighted distance."""
+    import interior_brief as ib
+    try:
+        r, g, b = (int(hex_[i:i + 2], 16) for i in (1, 3, 5))
+    except (TypeError, ValueError):
+        return ""
+    skip = {"gray", "light gray", "warm gray", "off-white", "navy blue", "emerald green", "moss green", "blush pink", "slate grey"}
+    best, dist = "", 1e9
+    for name, h in ib.COLOURS.items():
+        if name in skip or name in ("brass", "copper", "bronze", "silver", "gold", "champagne"):
+            continue
+        r2, g2, b2 = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+        rm = (r + r2) / 2
+        d = (2 + rm / 256) * (r - r2) ** 2 + 4 * (g - g2) ** 2 + (2 + (255 - rm) / 256) * (b - b2) ** 2
+        if d < dist:
+            best, dist = name, d
+    return best
+
+
+def _surface(material, is_colour) -> str:
+    if not material:
+        return ""
+    if is_colour or str(material).startswith("#"):
+        name = colour_name(str(material))
+        return f"painted {name} ({material})" if name else f"painted {material}"
+    if str(material).startswith("scan_"):
+        return "the owner's scanned material"
+    return WALL_WORDS.get(material, str(material).replace("_", " "))
+
+
+def finish_phrases(finishes: dict | None, covers=frozenset()) -> list[str]:
+    """What the plan says this room is finished in, as words an image model can follow."""
+    f = finishes or {}
+    out = []
+    if "walls" not in covers:
+        wall = _surface(f.get("wall"), f.get("wallIsColor", True))
+        if wall:
+            out.append(f"walls {wall}" if "painted" in wall else f"walls in {wall}")
+        feat = _surface(f.get("feature"), f.get("featureIsColor", False))
+        if feat:
+            where = {"bed": " behind the bed", "tv": " behind the TV", "sofa": " behind the sofa"}.get(f.get("featureWhere"), "")
+            out.append(f"one accent wall{where} in {feat}" if "painted" not in feat else f"one accent wall{where} {feat}")
+    if "floor" not in covers and f.get("floor"):
+        out.append(FLOOR_WORDS.get(f["floor"], "a " + str(f["floor"]).replace("_", " ") + " floor"))
+    if "ceiling" not in covers and f.get("ceiling") and f["ceiling"] != "plain":
+        out.append(CEILING_WORDS.get(f["ceiling"], f"a {f['ceiling']} ceiling"))
+    if "ceiling" not in covers and f.get("ceilingColor"):
+        out.append(f"the ceiling painted {colour_name(f['ceilingColor'])}")
+    if "light" not in covers and f.get("light") and f["light"] not in ("none", "flush"):
+        out.append(LIGHT_WORDS.get(f["light"], f["light"]))
+    if "windows" not in covers:
+        if f.get("frame"):
+            out.append(FRAME_WORDS.get(f["frame"], f"{f['frame']} window frames"))
+        if f.get("treatment") and f["treatment"] != "none":
+            fab = colour_name(f["fabric"]) if f.get("fabric") else ""
+            out.append((f"{fab} " if fab else "") + TREATMENT_WORDS.get(f["treatment"], f["treatment"]))
+    for piece in (f.get("furniture") or [])[:6]:
+        if isinstance(piece, dict) and piece.get("color") and piece.get("name"):
+            out.append(f"the {piece['name'].lower()} in {colour_name(piece['color'])}")
+    return out
+
+
+def _finishes_sentence(finishes, covers) -> str:
+    bits = finish_phrases(finishes, covers)
+    return ("The room is finished as designed: " + "; ".join(bits) + ". ") if bits else ""
+
+
 def _kind_name(kind: str) -> str:
     return {"living": "living room", "dining": "dining room", "lounge": "family lounge",
             "utility": "utility room", "closet": "walk-in closet"}.get(kind, kind.replace("_", " "))
@@ -213,10 +422,11 @@ def furniture_for(kind: str, width_m: float | None = None, depth_m: float | None
     return sets.get("any") or sets[_size_band(width_m, depth_m)]
 
 
-def _house_identity(project_id: int, style: str) -> str:
+def _house_identity(project_id: int, style: str, shell: bool = True) -> str:
     rnd = random.Random(project_id * 7919)      # the same project always gets the same view and light
     st = STYLES.get(style, STYLES["modern"])
-    return (f"a {st['name'].lower()} single-family home with {st['shell']}, {rnd.choice(LIGHT)} coming through the "
+    with_shell = f" with {st['shell']}" if shell else ""
+    return (f"a {st['name'].lower()} single-family home{with_shell}, {rnd.choice(LIGHT)} coming through the "
             f"windows, and a view of {rnd.choice(VIEWS)} outside")
 
 
@@ -227,22 +437,29 @@ def _size_phrase(width_m: float | None, depth_m: float | None) -> str:
 
 
 def empty_prompt(project_id: int, style: str, kind: str, width_m=None, depth_m=None,
-                 windows: int = 0, has_refs: bool = False) -> str:
+                 windows: int = 0, has_refs: bool = False, finishes: dict | None = None) -> str:
     shell = SHELL.get(kind, f"an empty {kind.replace('_', ' ')}")
     win = f", with {windows} window{'s' if windows != 1 else ''}" if windows else ", with a window"
     if kind in ("living", "kitchen", "bathroom"):     # their shells already describe the windows
         win = ""
     same = (" It is another room of the same house as the reference photos: use exactly the same floor, wall "
             "finish, ceiling, window frames, light and outside view.") if has_refs else ""
+    # the plan's own finishes win over the style's usual ones; curtains wait for the furnished picture
+    fin = finish_phrases({k: v for k, v in (finishes or {}).items() if k not in ("treatment", "fabric", "furniture")})
+    designed = (" Its finishes, exactly: " + "; ".join(fin) + ".") if fin else ""
     return (f"Real estate photograph of {shell}{_size_phrase(width_m, depth_m)}{win}, in "
-            f"{_house_identity(project_id, style)}.{same} The room is completely unfurnished: no furniture, no rugs, "
+            f"{_house_identity(project_id, style, shell=not fin)}.{designed}{same} The room is completely unfurnished: no furniture, no rugs, "
             f"no curtains, no decor, no people. Wide-angle eye-level shot from the doorway corner showing the whole "
             f"room, photorealistic, sharp, natural colours.")
 
 
 def furnish_prompt(style: str, kind: str, user_prompt: str | None, source: str | None = None,
-                   width_m: float | None = None, depth_m: float | None = None) -> str:
+                   width_m: float | None = None, depth_m: float | None = None, finishes: dict | None = None) -> str:
     """How to furnish from the room's base picture.
+
+    The owner's own words come first, as numbered must-haves; then the room's finishes from the plan
+    (walls, accent wall, floor, ceiling, lights, windows) for every surface the owner didn't describe;
+    then the usual furniture for the room, minus every piece the owner named or doesn't want.
 
     source "model": the base is a plain 3D render of the actual room, captured from the house model;
     the result must be a realistic photo of that same room (same walls, openings and camera), furnished.
@@ -250,32 +467,39 @@ def furnish_prompt(style: str, kind: str, user_prompt: str | None, source: str |
     keep each piece where it is and make it real.
     Otherwise the base is a photo (generated or the owner's own) and only furniture is added."""
     st = STYLES.get(style, STYLES["modern"])
-    extra = (f" The owner wants: {user_prompt.strip()}. Follow this first; where it names furniture, use it in place "
-             f"of the matching usual piece.") if user_prompt and user_prompt.strip() else ""
-    items = furniture_for(kind, width_m, depth_m)
+    brief = photo_brief(user_prompt)
+    brief["has_treatment"] = bool((finishes or {}).get("treatment") not in (None, "", "none"))
+    musts = _musts_sentence(kind, brief)
+    designed = _finishes_sentence(finishes, brief["covers"])
+    avoid = _avoid_sentence(brief)
+    items = _default_items(furniture_for(kind, width_m, depth_m), brief)
     size = _size_phrase(width_m, depth_m).lstrip(", ")
     size = f" The room is {size}, so scale the furniture to fit it." if size else ""
     finish = ("Realistic scale, realistic materials, soft natural daylight from the windows, photorealistic interior "
               "design photograph.")
+    rest = (f"complete the room with {items}" if items else "add only small decor where the room looks bare")
+    owner_first = "Everything the owner asked for comes first; then " if musts else ""
+    if not musts:
+        rest = rest[0].upper() + rest[1:]
     if source == "model":
-        return (f"The reference image is a plain 3D model render of an empty {_kind_name(kind)} in a real house. "
+        return (f"{musts}The reference image is a plain 3D model render of an empty {_kind_name(kind)} in a real house. "
                 f"Turn it into a photorealistic photograph of the same room, furnished. Keep the camera position and "
                 f"angle, and keep every wall, door opening and window exactly where it is in the reference, with the "
-                f"same proportions. Keep any wall colour, wood panelling, false ceiling design and light fittings that "
-                f"the render shows (made real); otherwise give the walls, floor and ceiling real finishes in {st['shell']}. Add "
-                f"{items}, styled as {st['furnish']}.{size} {BALANCE}{extra} {finish}")
+                f"same proportions. {designed}Keep any wall colour, wood panelling, false ceiling design and light fittings "
+                f"that the render shows (made real); any surface not described gets a real finish in {st['shell']}. "
+                f"{owner_first}{rest}, styled as {st['furnish']}.{size} {avoid}{BALANCE} {finish}")
     if source == "model_furnished":
-        return (f"The reference image is a 3D model render of a {_kind_name(kind)} in a real house, with the "
+        return (f"{musts}The reference image is a 3D model render of a {_kind_name(kind)} in a real house, with the "
                 f"owner's furniture shown as simple shapes. Turn it into a photorealistic photograph of the same room: "
                 f"keep the camera position and angle, every wall, door and window, and keep each piece of furniture in "
-                f"exactly the same place, size and type, but make it real, detailed furniture styled as {st['furnish']}, "
-                f"with {st['shell']}; keep the wall colours, panelling, ceiling design and light fittings shown. Then look at "
-                f"the parts of the room the owner left bare (empty walls, corners, the window area) and fill only those "
-                f"with pieces from this list that are not already there: {items}. Add small decor (cushions, lamps, "
-                f"plants, art).{size} {BALANCE}{extra} {finish}")
-    return (f"The reference photo shows an empty room; the result must show it furnished. Keep the room exactly the "
-            f"same: the same walls, floor, ceiling, windows, doors, camera angle and lighting; add furniture and "
-            f"decor. Add {items}, styled as {st['furnish']}.{size} {BALANCE}{extra} Realistic scale, "
+                f"exactly the same place, size and type, but make it real, detailed furniture styled as {st['furnish']}. "
+                f"{designed}Keep the wall colours, panelling, ceiling design and light fittings shown; any surface not "
+                f"described gets {st['shell']}. Then look at the parts of the room the owner left bare (empty walls, "
+                f"corners, the window area) and fill only those with pieces from this list that are not already there: "
+                f"{items or 'small decor'}. Add small decor (cushions, lamps, plants, art).{size} {avoid}{BALANCE} {finish}")
+    return (f"{musts}The reference photo shows an empty room; the result must show it furnished. Keep the room exactly "
+            f"the same: the same walls, floor, ceiling, windows, doors, camera angle and lighting. {designed}"
+            f"{owner_first}{rest}, styled as {st['furnish']}.{size} {avoid}{BALANCE} Realistic scale, "
             f"realistic materials, soft natural shadows, photorealistic interior design photograph.")
 
 

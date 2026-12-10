@@ -9,6 +9,9 @@ import RoomCapture from './RoomCapture';
 import PhotoGallery from './PhotoGallery';
 import { formatArea, formatSize } from '../utils/units';
 import { registerMaterials } from '../utils/materialScan';
+import { roomFinishes } from '../utils/roomFinishes';
+import { FLOOR_BY_ID } from '../utils/floorFinishes';
+import { CEILING_STYLES, LIGHT_TYPES } from './Ceilings';
 
 /*
  * Photo Render: every room of the plan pictured twice. First the room itself, captured inside the 3D
@@ -57,11 +60,38 @@ function roomsFromPlan(all) {
         depth_m: Math.round((r.height / PX_PER_M) * 10) / 10,
         area: r.area || Math.round((r.width * r.height) / (PX_PER_M * PX_PER_M)),
         windows: windows.filter(near).length,
+        finishes: roomFinishes(r, elements),
         furnished: furniture.some(f => (f.floor || 1) === (r.floor || 1) && f.left >= x0 && f.left <= x1 && f.top >= y0 && f.top <= y1),
         el: r,
       };
     })
     .sort((a, b) => a.floor - b.floor || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name));
+}
+
+// the plan's finishes for this room, as the photo will follow them
+function FinishSummary({ f }) {
+  if (!f) return null;
+  const swatch = (m, isColor) => (isColor && /^#/.test(m) ? <span className="inline-block h-2.5 w-2.5 rounded-full border border-white/20 align-[-1px]" style={{ background: m }} /> : null);
+  const name = (list, id) => list.find(x => x.id === id)?.name || id;
+  const items = [
+    f.wall && ['Walls', <>{swatch(f.wall, f.wallIsColor)} {f.wallIsColor ? f.wall : f.wall.replace(/^(mat|wood|wp|clad)_/, '').replace(/_/g, ' ')}</>],
+    f.feature && ['Accent wall', <>{swatch(f.feature, f.featureIsColor)} {f.featureIsColor ? f.feature : f.feature.replace(/^(mat|wood|wp|clad)_/, '').replace(/_/g, ' ')}</>],
+    f.floor && ['Floor', FLOOR_BY_ID[f.floor]?.name || f.floor],
+    f.ceiling && f.ceiling !== 'plain' && ['Ceiling', name(CEILING_STYLES, f.ceiling)],
+    f.light && !['none', 'flush'].includes(f.light) && ['Light', name(LIGHT_TYPES, f.light)],
+    (f.frame || (f.treatment && f.treatment !== 'none')) && ['Windows', [f.frame && `${f.frame} frames`, f.treatment && f.treatment !== 'none' && f.treatment].filter(Boolean).join(', ')],
+  ].filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      <span className="label-caps mr-1 self-center">FROM YOUR PLAN</span>
+      {items.map(([k, v]) => (
+        <span key={k} className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300">
+          <span className="text-zinc-500">{k}</span> {v}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function download(dataUrl, name) {
@@ -243,7 +273,7 @@ export default function RenderStudio() {
     }
   };
 
-  const roomBody = (r) => ({ room_key: r.key, room_name: r.name, kind: r.kind, style, width_m: r.width_m, depth_m: r.depth_m, windows: r.windows });
+  const roomBody = (r) => ({ room_key: r.key, room_name: r.name, kind: r.kind, style, width_m: r.width_m, depth_m: r.depth_m, windows: r.windows, finishes: r.finishes });
 
   // the room pictured inside the 3D house (off screen), then stored as its base picture
   const capture = (r, withFurniture) => new Promise((resolve, reject) =>
@@ -256,7 +286,7 @@ export default function RenderStudio() {
     });
 
   const furnish = (r) => run(r, 'furnished', `Furnishing the ${r.name.toLowerCase()}…`,
-    () => call(`/api/projects/${projectId}/renders/furnish`, { room_key: r.key, style, prompt: prompts[r.key] || '', width_m: r.width_m, depth_m: r.depth_m }));
+    () => call(`/api/projects/${projectId}/renders/furnish`, { room_key: r.key, style, prompt: prompts[r.key] || '', width_m: r.width_m, depth_m: r.depth_m, finishes: r.finishes }));
 
   const makeAllEmpty = async () => {
     // one at a time: there is one off-screen 3D view
@@ -521,9 +551,12 @@ export default function RenderStudio() {
                   placeholder={PROMPT_HINT[room.kind] || 'Describe the furniture, colours and mood you want'}
                   className="w-full resize-none rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none"
                 />
-                <p className="mt-1.5 text-[11px] text-zinc-500">
-                  Leave it blank for a {styleNames[style] || style} {(KIND_LABEL[room.kind] || '').toLowerCase()} with the usual furniture. Your words are added on top of the house style.
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+                  Every detail you write is a must-have and comes first: colours, materials, how many, where. Start a phrase with “no” to leave
+                  something out (“no rug, no TV”). Anything you don't describe follows the room's finishes from your plan and the usual
+                  {` ${styleNames[style] || style} `}furniture for a {(KIND_LABEL[room.kind] || 'room').toLowerCase()}.
                 </p>
+                <FinishSummary f={room.finishes} />
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   <button

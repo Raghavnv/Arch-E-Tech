@@ -158,3 +158,40 @@ class EditUsesBriefReaderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhotoPromptTest(unittest.TestCase):
+    """Room photos: the owner's words first, the plan's finishes for what they didn't describe."""
+
+    def setUp(self):
+        import render_ai
+        self.ra = render_ai
+
+    def test_owner_words_lead_and_defaults_give_way(self):
+        p = self.ra.furnish_prompt("japandi", "living", "A green velvet sofa facing a fluted wood TV wall, no rug, no TV unit",
+                                   "model", 5, 4)
+        self.assertTrue(p.startswith("The owner asked for"))
+        self.assertIn("(1) A green velvet sofa facing a fluted wood TV wall", p)
+        self.assertNotIn("three-seat sofa", p)          # the owner's sofa replaces the usual one
+        self.assertNotIn("on a rug", p)
+        self.assertIn("a coffee table", p)               # the table stays, only its rug goes
+        self.assertIn("there must be none in the picture: rug, TV unit", p)
+
+    def test_plan_finishes_unless_owner_describes_them(self):
+        fin = {"wall": "#a3b18a", "wallIsColor": True, "floor": "herringbone", "ceiling": "cove", "light": "pendant",
+               "frame": "black", "treatment": "sheer", "fabric": "#f4f2ee"}
+        p = self.ra.furnish_prompt("modern", "master_bedroom", "", "model", 4, 4, fin)
+        for words in ("painted sage green", "herringbone", "cove", "pendant lights", "black window frames", "sheer"):
+            self.assertIn(words, p)
+        p = self.ra.furnish_prompt("modern", "master_bedroom", "walls in dusty pink and a terrazzo floor", "model", 4, 4, fin)
+        self.assertNotIn("sage green", p)
+        self.assertNotIn("herringbone", p)
+        self.assertIn("cove", p)
+
+    def test_empty_room_uses_plan_finishes_not_style_shell(self):
+        p = self.ra.empty_prompt(1, "modern", "bedroom", 4, 3, 1, finishes={"wall": "#2e3e5c", "floor": "oak"})
+        self.assertIn("painted navy", p)
+        self.assertNotIn("warm-white plaster walls", p)
+
+    def test_colour_names(self):
+        self.assertEqual([self.ra.colour_name(h) for h in ("#a3b18a", "#2e3e5c", "#c46a45")], ["sage green", "navy", "terracotta"])

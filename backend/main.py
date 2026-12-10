@@ -262,6 +262,7 @@ class RoomShot(BaseModel):
     width_m: float | None = None
     depth_m: float | None = None
     windows: int = 0
+    finishes: dict | None = None    # the room's walls, accent wall, floor, ceiling, lights and windows, from the plan
 
 class RoomUpload(RoomShot):
     image: str          # data URL: the owner's own photo, or the room captured from the 3D house
@@ -273,6 +274,7 @@ class RoomFurnish(BaseModel):
     prompt: str = ""
     width_m: float | None = None     # the room's size, so the furniture is scaled and counted to fit
     depth_m: float | None = None
+    finishes: dict | None = None     # as in RoomShot, so the photo shows the room as designed
 
 
 def _owned_project(project_id: int, db: Session, user: models.User) -> models.Project:
@@ -345,7 +347,7 @@ def render_empty_room(project_id: int, shot: RoomShot, db: Session = Depends(get
     others.sort(key=lambda r: (r.kind not in ("living", "lounge", "dining"), r.updated_at or datetime.min))
     refs = [r.empty_image for r in others[:2]]
     prompt = render_ai.empty_prompt(project_id, shot.style, shot.kind, shot.width_m, shot.depth_m,
-                                    shot.windows, has_refs=bool(refs))
+                                    shot.windows, has_refs=bool(refs), finishes=shot.finishes)
     image = _render_call(render_ai.generate, prompt, refs)
     row = _render_row(db, project_id, shot)
     row.empty_image, row.furnished_image = image, None    # a new empty room makes the old furnished one stale
@@ -495,7 +497,7 @@ def render_furnished_room(project_id: int, req: RoomFurnish, db: Session = Depen
     if not row or not row.empty_image:
         raise HTTPException(status_code=400, detail="Make the empty room photo first.")
     prompt = render_ai.furnish_prompt(req.style, row.kind, req.prompt, row.empty_source,
-                                       req.width_m, req.depth_m)
+                                       req.width_m, req.depth_m, req.finishes)
     row.furnished_image = _render_call(render_ai.generate, prompt, [row.empty_image])
     row.prompt = req.prompt      # row.style stays the house style the empty rooms were made in
     db.commit()
