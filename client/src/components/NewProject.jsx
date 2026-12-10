@@ -1,17 +1,17 @@
 import OutdoorOptions, { promptWithFloors } from './OutdoorOptions';
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import ImportPlanModal from './ImportPlanModal';
 import MicButton from './MicButton';
 import ApartmentOptions, { DEFAULT_BUILDING, buildingRequest } from './ApartmentOptions';
 import BasementOptions, { DEFAULT_BASEMENT } from './BasementOptions';
 import LayoutChoices from './LayoutChoices';
 import { isImperial } from '../utils/units';
-import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, PenTool, Magnet, Box, Sun, AlertTriangle, Calculator, MessageSquare, Image as ImageIcon, FileText, Check, Plus, Upload, Type, FileImage, Building2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, LayoutTemplate, ScanLine, MessageSquare, FileImage, Building2 } from 'lucide-react';
 
 export default function NewProject() {
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
+  const [step] = useState(1);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
   const [importOpen, setImportOpen] = useState(false);
@@ -45,13 +45,6 @@ export default function NewProject() {
     }
   });
 
-  const toggleFeature = (key) => {
-    setConfig(prev => ({
-      ...prev,
-      features: { ...prev.features, [key]: !prev.features[key] }
-    }));
-  };
-
   return (
     <div className="min-h-screen bg-transparent text-zinc-100 flex items-center justify-center p-6 font-sans">
       <div className="max-w-4xl w-full">
@@ -65,11 +58,12 @@ export default function NewProject() {
 
         <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-10 shadow-2xl">
           <div className="mb-10">
-            <h2 className="text-3xl font-bold text-white tracking-tight mb-2">
-              Initialize Workspace
+            <p className="label-caps text-indigo-400">New project</p>
+            <h2 className="font-display mt-2 text-3xl font-semibold text-white mb-2">
+              Start a new home
             </h2>
             <p className="text-zinc-400 text-sm">
-              Define your project parameters to set up the 2D/3D studio environment.
+              Name it, then begin from a written brief, a plan you already have, or a blank sheet.
             </p>
           </div>
 
@@ -80,7 +74,7 @@ export default function NewProject() {
                 <input 
                   type="text" 
                   autoFocus
-                  placeholder="e.g. Q4 Commercial Block"
+                  placeholder="e.g. The Sharma residence"
                   className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 text-white focus:outline-none focus:border-white focus:ring-1 focus:ring-white transition-all placeholder:text-zinc-600"
                   value={config.name}
                   onChange={(e) => setConfig({ ...config, name: e.target.value })}
@@ -88,24 +82,24 @@ export default function NewProject() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-zinc-300 mb-2">Project Locality (City, Region)</label>
+                <label className="block text-sm font-medium text-zinc-300 mb-2">Location <span className="font-normal text-zinc-500">(optional)</span></label>
                 <input 
                   type="text" 
-                  placeholder="e.g. New York City, NY"
+                  placeholder="e.g. Whitefield, Bengaluru"
                   className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 text-white focus:outline-none focus:border-white focus:ring-1 focus:ring-white transition-all placeholder:text-zinc-600"
                   value={config.locality || ''}
                   onChange={(e) => setConfig({ ...config, locality: e.target.value })}
                 />
-                <p className="text-xs text-zinc-500 mt-2">Used by the RAG LLM to fetch specific municipal building codes and regulations.</p>
+                <p className="text-xs text-zinc-500 mt-2">Kept with the project, for you and anyone you share it with.</p>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-zinc-300 mb-2">Number of Floors</label>
+                <label className="block text-sm font-medium text-zinc-300 mb-2">Floors</label>
                 <div className="flex items-center gap-4">
                   <input 
                     type="range" 
                     min="1" 
-                    max="10" 
+                    max="3" 
                     value={config.floors || 1}
                     onChange={(e) => setConfig({ ...config, floors: parseInt(e.target.value) })}
                     className="flex-1 accent-white"
@@ -117,7 +111,7 @@ export default function NewProject() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-zinc-300 mb-3">Initialization Method</label>
+                <label className="block text-sm font-medium text-zinc-300 mb-3">Start from</label>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   {/* Option 1: Start from Scratch */}
                   <div 
@@ -132,8 +126,8 @@ export default function NewProject() {
                       <LayoutTemplate className="w-6 h-6" />
                     </div>
                     <div>
-                      <h4 className={`font-semibold mb-1 ${config.initMode === 'scratch' ? 'text-white' : 'text-zinc-300'}`}>Blank Canvas</h4>
-                      <p className="text-xs text-zinc-500">Draft manually.</p>
+                      <h4 className={`font-semibold mb-1 ${config.initMode === 'scratch' ? 'text-white' : 'text-zinc-300'}`}>Blank sheet</h4>
+                      <p className="text-xs text-zinc-500">Draw it yourself.</p>
                     </div>
                   </div>
 
@@ -150,8 +144,8 @@ export default function NewProject() {
                       <MessageSquare className="w-6 h-6" />
                     </div>
                     <div>
-                      <h4 className={`font-semibold mb-1 ${config.initMode === 'generative' ? 'text-white' : 'text-zinc-300'}`}>AI Prompt</h4>
-                      <p className="text-xs text-zinc-500">Text-to-Blueprint.</p>
+                      <h4 className={`font-semibold mb-1 ${config.initMode === 'generative' ? 'text-white' : 'text-zinc-300'}`}>Your brief</h4>
+                      <p className="text-xs text-zinc-500">Three layouts from your words.</p>
                     </div>
                   </div>
 
@@ -168,8 +162,8 @@ export default function NewProject() {
                       <ScanLine className="w-6 h-6" />
                     </div>
                     <div>
-                      <h4 className={`font-semibold mb-1 ${config.initMode === 'upload' ? 'text-white' : 'text-zinc-300'}`}>Digitize Sketch</h4>
-                      <p className="text-xs text-zinc-500">Upload drawing.</p>
+                      <h4 className={`font-semibold mb-1 ${config.initMode === 'upload' ? 'text-white' : 'text-zinc-300'}`}>Trace a plan</h4>
+                      <p className="text-xs text-zinc-500">From a photo or PDF.</p>
                     </div>
                   </div>
                   {/* Option 4: a block of flats */}
@@ -200,11 +194,12 @@ export default function NewProject() {
 
               {config.initMode === 'generative' && (
                 <div className="animate-in fade-in slide-in-from-top-4 duration-300">
-                  <label className="block text-sm font-medium text-zinc-300 mb-2">Architectural Prompt</label>
+                  <label className="block text-sm font-medium text-zinc-300 mb-1">Your brief</label>
+                  <p className="mb-2 text-xs text-zinc-500">Write everything that matters: the rooms and who they are for, sizes, attached baths, a study, gym or library, the plot and Vastu. Every detail is read.</p>
                   <div className="relative">
                   <textarea 
-                    placeholder="e.g. A modern 3-bedroom layout, 2500 sqft, with an open-concept kitchen and a master suite... (or press the mic and say it)"
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 pr-14 text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 h-24 resize-none"
+                    placeholder="e.g. A 3 bedroom home, about 1800 sq ft, every bedroom with an attached bath, an open kitchen, a study and a pooja room, 30x40 plot, east facing… (or press the mic and say it)"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-4 pr-14 text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all placeholder:text-zinc-600 h-28 resize-none"
                     value={config.prompt || ''}
                     onChange={(e) => setConfig({ ...config, prompt: e.target.value })}
                   />
@@ -307,7 +302,7 @@ export default function NewProject() {
                         body: JSON.stringify({
                           name: config.name || "Untitled Project",
                           elements_data: initialElements,
-                          site,
+                          site: config.locality?.trim() ? { ...(site || {}), locality: config.locality.trim() } : site,
                         })
                       });
                       if (createRes.status === 401) {
@@ -335,7 +330,7 @@ export default function NewProject() {
                       Drawing layouts…
                     </>
                   ) : (
-                    <>{config.initMode === 'upload' ? 'Upload a plan' : config.initMode === 'generative' ? 'Draw three layouts' : 'Launch Studio Engine'} <ArrowRight className="w-4 h-4" /></>
+                    <>{config.initMode === 'upload' ? 'Upload a plan' : config.initMode === 'generative' ? 'Draw three layouts' : 'Open the studio'} <ArrowRight className="w-4 h-4" /></>
                   )}
                 </button>
                 {error && <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
@@ -352,6 +347,7 @@ export default function NewProject() {
           let site = null;
           if (data.site || data.vastu || data.notes) site = { ...(data.site || {}), notes: data.notes || [], vastu_score: data.vastu?.score ?? null };
           if (data.basement) site = { ...(site || {}), basement: data.basement };
+          if (config.locality?.trim()) site = { ...(site || {}), locality: config.locality.trim() };
           const res = await fetch(`${API_URL}/api/projects`, {
             method: 'POST', headers, body: JSON.stringify({ name: config.name || 'Untitled Project', elements_data: data.elements, site }),
           });

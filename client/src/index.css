@@ -3,6 +3,8 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /* headings: the same Inter, drawn tighter (letter-spacing comes with .font-display below) */
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
 
   /* The app's neutrals ("zinc") and accent ("indigo") are the front page's drafting-sheet palette:
      warm charcoal and bone, with terracotta as the one accent. Changing them here restyles every screen. */
@@ -45,6 +47,9 @@
   }
   .chip-on {
     @apply rounded-md border border-indigo-500/70 bg-indigo-500/10 px-2 py-1.5 text-left text-[11px] text-white;
+  }
+  .font-display {
+    letter-spacing: -0.025em;
   }
   .label-caps {
     @apply text-[10px] font-bold uppercase tracking-widest text-zinc-500;
