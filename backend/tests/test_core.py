@@ -461,7 +461,9 @@ class BasementStairTest(unittest.TestCase):
             for cars in (0, 1):
                 els, _, _ = basement.add(demo(), site, cars=cars, uses=("store", "gym"), rng=random.Random(seed))
                 st = next(e for e in els if e["type"] == "stairs" and e.get("arrival") and e.get("floor") == 1)
-                r = basement._stair_box(st)
+                # the opening in the ground floor: all of the flight but its lowest 0.9 m (under the slab there)
+                import multi_floor
+                r = multi_floor._void(tuple(basement._stair_box(st)), int(st.get("angle") or 0) % 360)
                 ground = [e for e in els if (e.get("floor") or 1) == 1 and not e.get("basement")]
                 host = [q for q in ground if q["type"] == "room" and pa.rbox(q)[0] - 2 <= r[0] and pa.rbox(q)[2] + 2 >= r[2]
                         and pa.rbox(q)[1] - 2 <= r[1] and pa.rbox(q)[3] + 2 >= r[3]]

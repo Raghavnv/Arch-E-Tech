@@ -51,7 +51,7 @@ def _front_ramp(s):
 LIFT_L = 6.0                 # a car lift platform with its clearances
 BAY_W, BAY_D = 2.7, 5.0
 UNDER = 3.0                  # the aisle carries on this far under the house, so it is 6 m wide
-STAIR_LONG, STAIR_SHORT = 3.8, 1.6     # the stair hall round a straight flight
+STAIR_LONG, STAIR_SHORT = 4.4, 1.6     # the stair hall round a straight flight: 3.2 m of steps, a metre's landing
 LOBBY_W = 2.0                # the lobby down the parking side of the house
 TURN = {"S": 0, "W": 1, "N": 2, "E": 3}
 OPEN_AIR = {"balcony", "patio", "terrace", "deck"}
@@ -272,9 +272,10 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
         a = math.radians(q.get("angle") or 0)
         L, W = q["width"], q["height"]
         x1, y1 = q["left"] + L * math.cos(a), q["top"] + L * math.sin(a)
+        ang = int(round(math.degrees(a))) % 360
         if abs(math.sin(a)) > 0.5:
-            return [q["left"] - W / 2, min(q["top"], y1), q["left"] + W / 2, max(q["top"], y1)], "v"
-        return [min(q["left"], x1), q["top"] - W / 2, max(q["left"], x1), q["top"] + W / 2], "h"
+            return [q["left"] - W / 2, min(q["top"], y1), q["left"] + W / 2, max(q["top"], y1)], "v", ang
+        return [min(q["left"], x1), q["top"] - W / 2, max(q["left"], x1), q["top"] + W / 2], "h", ang
 
     def overlap(a, b, tol=1.0):
         return min(a[2], b[2]) - max(a[0], b[0]) > tol and min(a[3], b[3]) - max(a[1], b[1]) > tol
@@ -286,7 +287,9 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
         return [min(e["left"], x1) - t, min(e["top"], y1) - t, max(e["left"], x1) + t, max(e["top"], y1) + t]
 
     def stair_clash(st):
-        r, axis = plan_rect(st)
+        r, axis, ang = plan_rect(st)
+        void = list(multi_floor._void(tuple(r), ang))           # the opening on the ground floor
+        head = multi_floor._landings(tuple(r), ang)[1]          # where you step off, upstairs
         pen = 0.0
         land = ([r[0] - 0.9 * U, r[1], r[2] + 0.9 * U, r[3]] if axis == "h" else [r[0], r[1] - 0.9 * U, r[2], r[3] + 0.9 * U])
         inner = [r[0] + 3, r[1] + 3, r[2] - 3, r[3] - 3]
@@ -297,10 +300,8 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
             elif t == "wall" and overlap(line_box(e), land, 0) and not overlap(line_box(e), r, 0):
                 pen += 3                                   # a wall across the top or foot of the flight
             elif t == "door":
-                b, L = line_box(e), e["width"]
-                horiz_ = abs(math.sin(math.radians(e.get("angle") or 0))) < 0.5
-                sw = [b[0], b[1] - L, b[2], b[3] + L] if horiz_ else [b[0] - L, b[1], b[2] + L, b[3]]   # its swing, either side
-                if overlap(sw, r, 2):
+                # its leaf sweeping over the opening or the landing, or its doorway right at the opening
+                if multi_floor._door_hits(e, [tuple(void)], [head]):
                     pen += 8
             elif t == "stairs" and overlap(list(_stair_box(e)), [r[0] - 0.3 * U, r[1] - 0.3 * U, r[2] + 0.3 * U, r[3] + 0.3 * U], 2):
                 pen += 40                                  # through the main stair: never, if anywhere else will do
@@ -308,12 +309,14 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
                 import plan_actions
                 if overlap(list(plan_actions.fbox(e)), r, 2):
                     pen += 2.5
-        cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+        cx, cy = (void[0] + void[2]) / 2, (void[1] + void[3]) / 2
         host = next((q for q in g_rooms if _rbox(q)[0] <= cx <= _rbox(q)[2] and _rbox(q)[1] <= cy <= _rbox(q)[3]), None)
         if host is None or host.get("kind") in OPEN_AIR:
             pen += 30                                      # it would come up outdoors, or outside the house
-        elif not (_rbox(host)[0] - 2 <= r[0] and _rbox(host)[2] + 2 >= r[2] and _rbox(host)[1] - 2 <= r[1] and _rbox(host)[3] + 2 >= r[3]):
+        elif not (_rbox(host)[0] - 2 <= void[0] and _rbox(host)[2] + 2 >= void[2] and _rbox(host)[1] - 2 <= void[1] and _rbox(host)[3] + 2 >= void[3]):
             pen += 15                                      # it should come up inside one room
+        elif not (_rbox(host)[0] - 1 <= head[0] and _rbox(host)[2] + 1 >= head[2] and _rbox(host)[1] - 1 <= head[1] and _rbox(host)[3] + 1 >= head[3]):
+            pen += 12                                      # with a metre to step off into at the top
         else:
             # against a wall, best in a corner, so the opening upstairs stays out of the way
             hb = _rbox(host)
@@ -341,11 +344,12 @@ def add(elements, site=None, cars=1, uses=("store",), rng=None, ramp="short"):
                 score -= 0.3 * min(abs(yy - y0), abs(y1 - yy - sd * U)) / U
                 # the foot of the flight is at the hall's door (x1 end, or the y0 end of a deep hall), so
                 # coming down you step off straight through it instead of into the far wall
+                # with a metre clear at the foot, inside the hall
                 if along:
-                    fx_ = cx + multi_floor.STAIR_L / 2
+                    fx_ = cx + sw * U / 2 - 1.0 * U
                     tf = {"left": fx_, "top": cy, "angle": 180} if right else {"left": m(fx_), "top": cy, "angle": 0}
                 else:
-                    tf = {"left": m(cx), "top": cy - multi_floor.STAIR_L / 2, "angle": 90}
+                    tf = {"left": m(cx), "top": cy - sd * U / 2 + 1.0 * U, "angle": 90}
                 clash = stair_clash({"type": "stairs", "width": multi_floor.STAIR_L, "height": multi_floor.STAIR_W, **tf})
                 cands.append((score - clash, reg, yy, yy + sd * U, along, over, tf, clash, (cx - sw * U / 2, cx + sw * U / 2)))
     if not cands:

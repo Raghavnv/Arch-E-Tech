@@ -1033,6 +1033,36 @@ function stairRect(st) {
     : { x: Math.min(x, ex), z: z - W / 2, w: L, d: W };
 }
 
+// the opening in the floor above a flight starts this far along it: under the slab there the steps are
+// still low (0.9 m up, 2.1 m headroom under a 3.0 m ceiling); matches OPEN_FROM in multi_floor.py
+const STAIR_OPEN_FROM = 0.9;
+
+/** The opening a flight needs in the floor above it: all of it but the lowest 0.9 m. */
+function voidRect(st) {
+  const r = stairRect(st);
+  const a = (((st.angle || 0) % 360) + 360) % 360;
+  if (a === 0) return { ...r, x: r.x + STAIR_OPEN_FROM, w: r.w - STAIR_OPEN_FROM };
+  if (a === 180) return { ...r, w: r.w - STAIR_OPEN_FROM };
+  if (a === 90) return { ...r, z: r.z + STAIR_OPEN_FROM, d: r.d - STAIR_OPEN_FROM };
+  if (a === 270) return { ...r, d: r.d - STAIR_OPEN_FROM };
+  return r;
+}
+
+/** Guard rails round the opening a flight comes up through: down both sides and across its low end,
+ *  as railing pieces in plan units; the head stays open, where you step off. */
+function stairGuards(st) {
+  const a = ((st.angle || 0) * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
+  const L = st.width || 64, W = st.height || 22, o = STAIR_OPEN_FROM / SCALE;
+  const at = (s, n) => [(st.left || 0) + ux * s + nx * n, (st.top || 0) + uy * s + ny * n];
+  const deg = (st.angle || 0);
+  const piece = (id, [x, y], len, angle) => ({ id: `${st.id || 'st'}-${id}`, type: 'railing', left: x, top: y, width: len, height: 4, angle });
+  return [
+    piece('a', at(o, -W / 2), L - o, deg),
+    piece('b', at(o, W / 2), L - o, deg),
+    piece('c', at(o, -W / 2), W, deg + 90),
+  ];
+}
+
 /** A rectangle with a hole cut out, as up to four rectangles. */
 function rectMinus(r, h) {
   const ix0 = Math.max(r.x, h.x), iz0 = Math.max(r.z, h.z);
@@ -1252,12 +1282,17 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [],
     return new Map(furniture.filter(f => byId.has(f.id)).map(f => [f, byId.get(f.id)]));
   }, [elements, furniture]);
   // the slab above this storey is cut where the stairs from here come up
-  const holesAbove = useMemo(() => stairs.map(stairRect), [stairs]);
+  const holesAbove = useMemo(() => stairs.map(voidRect), [stairs]);
   // the opening in this floor: wherever the stairs from the storey below come up (the arrival copies saved
   // on this floor can be out of date once the flight is moved, so they only count when nothing is below)
   const holesHere = useMemo(() => {
     const fromBelow = below.filter(e => e && e.type === 'stairs' && !e.arrival);
-    return (fromBelow.length ? fromBelow : stairHoles.filter(s => s.arrival)).map(stairRect);
+    return (fromBelow.length ? fromBelow : stairHoles.filter(s => s.arrival)).map(voidRect);
+  }, [below, stairHoles]);
+  // rails round that opening, so nobody steps into it
+  const guards = useMemo(() => {
+    const fromBelow = (below || []).filter(e => e && e.type === 'stairs' && !e.arrival);
+    return (fromBelow.length ? fromBelow : stairHoles.filter(s => s.arrival)).flatMap(stairGuards);
   }, [below, stairHoles]);
   const lightsOn = roofStyle !== 'none' || !isTop;
   // the slab over this storey: under the storey above it's a ceiling; a basement's open roof is paving
@@ -1284,6 +1319,7 @@ function Storey({ elements, level, isTop, onPaint, roofStyle, isDay, below = [],
       {furniture.map((item, i) => <ProceduralFurniture key={item.id || i} el={item} roomSeed={roomOfPiece.get(item)} fittings={counterFittings.get(item)} />)}
       {stairs.map((item, i) => <ProceduralStairs key={item.id || i} el={item} />)}
       {railings.map((item, i) => <ProceduralRailing key={item.id || i} el={item} />)}
+      {guards.map((item, i) => <ProceduralRailing key={item.id || `g${i}`} el={item} />)}
       {/* lower storeys always have a ceiling (the next floor's slab); the top one when the roof is on */}
       {lightsOn && <CeilingsAndLights rooms={rooms} holes={holesAbove} isDay={isDay} withCeiling={isTop} />}
       {/* a lower floor is roofed by the floor above, and by a terrace slab wherever nothing is built on it */}
@@ -1608,7 +1644,8 @@ function walkModel(levels, raise = 0) {
       const rails = (a0, a1) => [side(a0, a1, -W / 2 - 0.05), side(a0, a1, W / 2 + 0.05)];
       const end = (s0) => ({ x0: x0 + ux * s0 + nx * (-W / 2), z0: z0 + uz * s0 + nz * (-W / 2), x1: x0 + ux * s0 + nx * (W / 2), z1: z0 + uz * s0 + nz * (W / 2), depth: 0.08 });
       segs.get(level)?.push(...rails(0.5, L), end(L + 0.1));
-      if (up != null) segs.get(up)?.push(...rails(0, Math.max(0.5, L - 1.0)), end(-0.1));
+      // above: the opening's sides and its low end (the drawn guard rails); the head stays open
+      if (up != null) segs.get(up)?.push(...rails(STAIR_OPEN_FROM, L), end(STAIR_OPEN_FROM - 0.1));
     }
     for (const r of elements.filter(e => e.type === 'room' && e.kind === 'ramp')) {
       const q = roomRect(r);

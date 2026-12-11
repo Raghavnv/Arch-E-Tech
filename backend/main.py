@@ -1001,6 +1001,13 @@ async def generate_floor_plan(payload: AIPrompt):
             res["notes"] = (res.get("notes") or []) + notes
         except ValueError as e:
             res["notes"] = (res.get("notes") or []) + [f"No basement: {e}"]
+    # no door left swinging onto a flight, its landings or the opening above it (basement and patio doors
+    # come in after the stairs were placed)
+    if isinstance(res, dict) and res.get("elements"):
+        try:
+            multi_floor.clear_doors_round_stairs(res["elements"])
+        except Exception as e:                           # the plan as drawn is still usable
+            print(f"Clearing doors round the stairs failed: {e}")
     # what the brief asked for that a house plan doesn't draw, said rather than silently dropped
     if isinstance(res, dict) and res.get("elements"):
         from floorplan_builder import parse_prompt as _read_prompt
@@ -1037,6 +1044,10 @@ async def generate_floor_plan(payload: AIPrompt):
         except Exception as e:                       # the generator's own furniture stays
             print(f"Refurnishing failed: {e}")
         res["elements"], _ = plan_audit.clear_doorways(res["elements"])
+        try:
+            multi_floor.clear_doors_round_stairs(res["elements"])     # and nothing left on the stairs
+        except Exception as e:
+            print(f"Clearing round the stairs failed: {e}")
     return res
 
 

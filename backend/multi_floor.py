@@ -657,6 +657,33 @@ def place_stairs(floors_els: list[list[dict]]) -> float | None:
     return hang_share
 
 
+def clear_doors_round_stairs(elements: list[dict]) -> int:
+    """Last pass once everything is in (basement, patio and balcony doors): any door whose leaf sweeps over
+    a flight, its landings or the opening above it slides along its wall to clear them."""
+    by = {}
+    for e in elements:
+        by.setdefault(int(e.get("floor") or 1), []).append(e)
+    floors = sorted(by)
+    moved = 0
+    clear = {}
+    for i, f in enumerate(floors):
+        for st in [e for e in by[f] if e["type"] == "stairs" and not e.get("arrival")]:
+            box = _box(st)
+            ang = int(st.get("angle") or 0) % 360
+            foot, head = _landings(box, ang)
+            moved += _slide_doors(by[f], [box], [foot])
+            clear[f] = clear.get(f, []) + [box, foot]
+            if i + 1 < len(floors):
+                moved += _slide_doors(by[floors[i + 1]], [_void(box, ang)], [head])
+                clear[floors[i + 1]] = clear.get(floors[i + 1], []) + [_void(box, ang), head]
+    # loose furniture off the flights, their landings and the openings (pictures on the wall may stay)
+    on_wall = ("furniture_wall_art", "furniture_mirror", "furniture_curtains", "furniture_wall_shelf")
+    elements[:] = [e for e in elements if not (
+        e["type"].startswith("furniture_") and e["type"] not in on_wall
+        and any(_overlap(_box(e), k) > 4 for k in clear.get(int(e.get("floor") or 1), [])))]
+    return moved
+
+
 def stair_faults(elements: list[dict]) -> float:
     """How far the house's flights are from sound: 0 when every flight has its landings clear, no door
     swinging onto it, and a way round it on both floors (1 for a landing against a wall, 0.5 a door)."""
