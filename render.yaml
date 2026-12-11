@@ -20,3 +20,5 @@ services:
         sync: false
       - key: PLAN_READER_TOKEN
         sync: false
+      - key: BLENDER_WORKER_TOKEN
+        sync: false

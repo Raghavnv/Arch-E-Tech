@@ -155,3 +155,29 @@ class UserStyle(Base):
     name = Column(String(80))
     data = Column(JSON)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class BlenderRenderJob(Base):
+    """A Blender Studio render waiting for, or made by, a render computer (the owner's own machine
+    running blender/render_worker.py). Kept in the database because a host's disk is wiped on restart."""
+    __tablename__ = "blender_jobs"
+
+    id = Column(String, primary_key=True)             # 32 hex characters
+    owner_id = Column(Integer, index=True)
+    project_id = Column(Integer, index=True)
+    status = Column(String, index=True)               # queued | running | done | failed | cancelled
+    created = Column(Float, index=True)
+    updated = Column(Float)                           # the render computer's last word on it
+    job = Column(JSON)                                # the job record (plan, progress, results)
+    scene = Column(Text)                              # scene.json for Blender
+    textures = Column(JSON)                           # "textures/<id>.jpg" -> base64 of the scanned picture
+
+
+class BlenderRenderFile(Base):
+    """One finished photo, film or .blend of a BlenderRenderJob."""
+    __tablename__ = "blender_files"
+
+    id = Column(Integer, primary_key=True, index=True)
+    job_id = Column(String, index=True)
+    name = Column(String)
+    data = Column(LargeBinary)

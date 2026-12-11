@@ -368,6 +368,20 @@ renders it with path tracing (Cycles) for stills and Eevee for films:
 - **Render now** runs on the server when it has Blender (`BLENDER_BIN`, or a standard install), one job at a time,
   with progress; results appear as each finishes. **Download for Blender** gives a zip (scene, `build_house.py`,
   textures, `render.command` / `render.bat`) to render on any computer with Blender 4.2+.
+- **Render on your own computer from the live site.** A host without Blender (Render) can hand its renders to a
+  machine that has it. Set `BLENDER_WORKER_TOKEN` on the backend to a long random secret, then on that computer run:
+
+  ```bash
+  export BLENDER_WORKER_TOKEN=the-same-secret
+  caffeinate -i python3 backend/blender/render_worker.py --server https://your-backend.onrender.com
+  ```
+
+  It asks for work every few seconds, renders each job with the local Blender, and uploads every photo, film and
+  `.blend` as it is made. Blender Studio shows whether the render computer is online. When it's offline, **Render
+  now** still works and the job waits until the computer is back. Only Python's standard library is needed, and
+  `caffeinate -i` keeps a Mac awake while it runs. These jobs and their files are stored in the database, because
+  Render wipes its disk. The newest 8 finished renders per project are kept, and films are large, so mind a free
+  database's size limit. `BLENDER_MODE=remote` tries this on one machine; `BLENDER_MODE=local` turns it off.
 - Code: `backend/blender/scene_logic.py` (the plan as a scene: openings, outside walls, slabs with stair holes,
   cameras, the walkthrough route; plain Python, tested), `backend/blender/build_house.py` (runs inside Blender),
   `backend/blender_service.py` (package, jobs), `client/src/components/BlenderStudio.jsx`.
@@ -607,6 +621,7 @@ Both main suites run on every push (`.github/workflows/tests.yml`). To try the r
 | `CF_IMAGE_MODEL` | Optional | Image model, default `@cf/black-forest-labs/flux-2-klein-4b`. |
 | `PLAN_READER_URL` | For plan import | URL of the plan reader service (`ml/serve.py`), e.g. `https://…hf.space`. Without it, Import plan says it isn't set up. |
 | `PLAN_READER_TOKEN` | With the reader | Shared secret; set the same value on the reader service. |
+| `BLENDER_WORKER_TOKEN` | For renders on your own computer | Shared secret for `backend/blender/render_worker.py`; with it and no Blender on the server, Blender Studio's renders go to that computer. |
 
 On Render, the backend **refuses to start without `DATABASE_URL`**. Render's disk is wiped on every deploy, so falling back to SQLite there would silently delete every account and project.
 

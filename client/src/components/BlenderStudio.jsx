@@ -10,8 +10,9 @@ import { blenderPayload, estimateSeconds, formatDuration } from '../utils/blende
  * photographs of the outside, every room and the house at dusk, a storyboard of the walkthrough,
  * the walkthrough and orbit films, and a .blend file to keep designing in.
  *
- * Renders run on the server when it has Blender; otherwise (and always, if wanted) the package downloads
- * with one-click render scripts for the owner's own computer.
+ * Renders run on the server when it has Blender, or on a render computer (the owner's machine running
+ * backend/blender/render_worker.py) when the server hands its jobs on; otherwise (and always, if wanted)
+ * the package downloads with one-click render scripts for the owner's own computer.
  */
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
@@ -78,7 +79,7 @@ function JobCard({ job, onOpen, onCancel, onDelete }) {
         <div className="mt-3">
           <div className="flex items-center justify-between text-[11px] text-zinc-400">
             <span className="flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" />
-              {job.status === 'queued' ? (job.queue_position > 1 ? `Waiting: ${job.queue_position - 1} ahead` : 'Starting Blender…') : (job.current || 'Building the house in Blender…')}</span>
+              {job.status === 'queued' ? (job.queue_position > 1 ? `Waiting: ${job.queue_position - 1} ahead` : (job.current || 'Starting Blender…')) : (job.current || 'Building the house in Blender…')}</span>
             <span className="tabular-nums">{job.percent}%</span>
           </div>
           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800">
@@ -149,7 +150,7 @@ export default function BlenderStudio({ projectId, projectName, elements, facade
   }, [projectId]);
 
   useEffect(() => {
-    fetch(`${API_URL}/api/blender/status`).then(r => (r.ok ? r.json() : null)).then(setStatus).catch(() => setStatus({ server_render: false }));
+    fetch(`${API_URL}/api/blender/status`).then(r => (r.ok ? r.json() : null)).then(s => setStatus(s || { unreachable: true })).catch(() => setStatus({ unreachable: true }));
     loadJobs();
   }, [loadJobs]);
 
@@ -213,7 +214,8 @@ export default function BlenderStudio({ projectId, projectName, elements, facade
     loadJobs();
   };
 
-  const server = status?.server_render;
+  const server = status?.server_render || status?.remote;
+  const worker = status?.worker;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="flex max-h-[94vh] w-[min(1080px,100%)] flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-950 shadow-[0_40px_120px_-20px_rgba(0,0,0,0.8)]">
@@ -278,6 +280,10 @@ export default function BlenderStudio({ projectId, projectName, elements, facade
               </button>
               <p className="text-[11px] leading-relaxed text-zinc-500">
                 {status == null ? 'Checking for Blender…'
+                  : status.unreachable ? 'Couldn\'t reach the server to check for Blender. Try again in a moment, or use the download.'
+                  : status.remote ? (worker?.online
+                    ? `Renders on your render computer${worker.name ? ` (${worker.name})` : ''} with Blender ${worker.version || ''}. The download renders on any computer with Blender.`
+                    : 'Renders on your render computer, which is offline right now: renders wait here until it is back. Start it with render_worker.py (see the README).')
                   : server ? `Renders on this server with Blender ${status.version}. The download renders on your own computer: install Blender (free, blender.org) and double-click render.command or render.bat.`
                     : 'This server has no Blender, so render on your own computer: install Blender (free, blender.org), unzip the download and double-click render.command (Mac) or render.bat (Windows).'}
               </p>

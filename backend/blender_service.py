@@ -9,6 +9,12 @@ Two ways to use it:
   * Render here: when this server has Blender (BLENDER_BIN, or a standard install), it renders the
     stills, a walkthrough storyboard, the walkthrough and orbit films, and a .blend, in the background,
     with progress. One job runs at a time; the rest wait their turn.
+  * Render on a render computer: a host without Blender (Render, say) can hand its jobs to the owner's
+    own machine. Set BLENDER_WORKER_TOKEN on the server and run blender/render_worker.py with the same
+    token on a computer that has Blender: it collects each job, renders it there and sends back the
+    files. These jobs and their files live in the database (blender_jobs, blender_files), since a
+    host's disk is wiped on restart. BLENDER_MODE=remote uses a render computer even when this server
+    has Blender too (to try it on one machine); BLENDER_MODE=local never does.
 
 Routes:
   GET    /api/blender/status                         whether this server can render, and Blender's version
@@ -19,10 +25,16 @@ Routes:
   DELETE /api/blender/jobs/{job}                     stop a job
   GET    /api/blender/files/{job}/{name}             a finished file (the job id is the key, so <img> and
                                                      <video> can load it without a login header)
+  For the render computer (Authorization: Bearer <BLENDER_WORKER_TOKEN>):
+  POST   /api/blender/worker/claim                   the oldest waiting job with its scene, or none
+  POST   /api/blender/worker/jobs/{job}/events       Blender's progress lines; answers whether it was stopped
+  PUT    /api/blender/worker/jobs/{job}/files/{name} one finished file, as the request body
+  POST   /api/blender/worker/jobs/{job}/finish       how it ended
 """
 from __future__ import annotations
 
 import base64
+import hmac
 import io
 import json
 import os
@@ -33,10 +45,11 @@ import sys
 import threading
 import time
 import uuid
+import tempfile
 import zipfile
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -313,6 +326,17 @@ def _percent(job: dict) -> int:
     return max(0, min(99 if job["status"] == "running" else 100, round(100 * sum(done.values()) / total)))
 
 
+def script_args(job: dict) -> list[str]:
+    """build_house.py's options for this job (after --scene and --out)."""
+    p = job["plan"]
+    args = ["--do", ",".join(p["do"]) or "none", "--quality", job["quality"], "--time", job["time"]]
+    if p["only"]:
+        args += ["--only", ",".join(p["only"])]
+    if p["seconds"]:
+        args += ["--seconds", str(p["seconds"])]
+    return args
+
+
 def _run(job_id: str):
     job = _JOBS[job_id]
     exe = blender_bin()
@@ -322,24 +346,15 @@ def _run(job_id: str):
         return
     folder = _job_dir(job_id)
     out = os.path.join(folder, "renders")
-    p = job["plan"]
     cmd = [exe, "-b", "-P", BUILD_SCRIPT, "--", "--scene", os.path.join(folder, "scene.json"), "--out", out,
-           "--do", ",".join(p["do"]) or "none", "--quality", job["quality"], "--time", job["time"]]
-    if p["only"]:
-        cmd += ["--only", ",".join(p["only"])]
-    if p["seconds"]:
-        cmd += ["--seconds", str(p["seconds"])]
+           *script_args(job)]
     job.update(status="running", started=time.time())
     _save(job)
-    film_base = 0
-    film_cost = 1.0 if job["quality"] == "preview" else 2.5
-    still_cost = 10 if job["quality"] == "preview" else 40
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                 cwd=folder)
         job["_proc"] = proc
         tail = []
-        last_film = None
         for line in proc.stdout:
             line = line.rstrip()
             if not line.startswith("@@PROGRESS "):
@@ -349,32 +364,7 @@ def _run(job_id: str):
                 ev = json.loads(line[len("@@PROGRESS "):])
             except ValueError:
                 continue
-            st, done, total = ev.get("stage"), ev.get("done", 0), ev.get("total", 1) or 1
-            d = job["_done"]
-            if st == "build":
-                d["build"] = 2 * done / total
-            elif st == "stills":
-                d["stills"] = still_cost * done
-                if not ev.get("file"):                   # the next photo is starting
-                    job["current"] = f"Photographing {ev.get('label') or 'the house'}"
-            elif st == "storyboard":
-                d["storyboard"] = 1.5 * done
-                job["current"] = "Storyboarding the walkthrough"
-            elif st == "film":
-                f = ev.get("file")
-                if f != last_film and last_film is not None:
-                    film_base += job["_film_frames"].get(last_film, 0)
-                last_film = f
-                job["_film_frames"][f] = done
-                d["film"] = (film_base + done) * film_cost
-                job["current"] = f"Filming {'the walkthrough' if f == 'walkthrough.mp4' else 'round the outside'}: frame {done} of {total}"
-            elif st == "saved":
-                d["saved"] = 1
-            elif st == "done":
-                job["results"] = ev.get("results") or []
-            if ev.get("file") and st in ("stills", "storyboard", "saved") and done > 0:
-                _add_result(job, ev)
-            job["percent"] = _percent(job)
+            apply_event(job, ev)
             _save(job)
         code = proc.wait()
         if job.get("status") == "cancelled":
@@ -389,6 +379,41 @@ def _run(job_id: str):
         job.pop("_proc", None)
         job["finished"] = time.time()
         _save(job)
+
+
+def apply_event(job: dict, ev: dict):
+    """One of Blender's @@PROGRESS events, counted into the job's percent, current step and results.
+    The same for a render on this server and one reported by a render computer."""
+    still_cost = 10 if job["quality"] == "preview" else 40
+    film_cost = 1.0 if job["quality"] == "preview" else 2.5
+    st, done, total = ev.get("stage"), ev.get("done", 0) or 0, ev.get("total", 1) or 1
+    d = job.setdefault("_done", {})
+    if st == "build":
+        d["build"] = 2 * done / total
+    elif st == "stills":
+        d["stills"] = still_cost * done
+        if not ev.get("file"):                   # the next photo is starting
+            job["current"] = f"Photographing {ev.get('label') or 'the house'}"
+    elif st == "storyboard":
+        d["storyboard"] = 1.5 * done
+        job["current"] = "Storyboarding the walkthrough"
+    elif st == "film":
+        f = ev.get("file")
+        frames = job.setdefault("_film_frames", {})
+        last = job.get("_last_film")
+        if f != last and last is not None:
+            job["_film_base"] = job.get("_film_base", 0) + frames.get(last, 0)
+        job["_last_film"] = f
+        frames[f] = done
+        d["film"] = (job.get("_film_base", 0) + done) * film_cost
+        job["current"] = f"Filming {'the walkthrough' if f == 'walkthrough.mp4' else 'round the outside'}: frame {done} of {total}"
+    elif st == "saved":
+        d["saved"] = 1
+    elif st == "done":
+        job["results"] = ev.get("results") or []
+    if ev.get("file") and st in ("stills", "storyboard", "saved") and done > 0:
+        _add_result(job, ev)
+    job["percent"] = _percent(job)
 
 
 def _add_result(job, ev):
@@ -441,6 +466,149 @@ def public(job: dict) -> dict:
 
 
 # --------------------------------------------------------------------------------------------
+# render computer: jobs kept in the database for blender/render_worker.py to collect
+# --------------------------------------------------------------------------------------------
+WORKER_FRESH = 30              # seconds since its last call for the render computer to count as online
+WORKER_SILENT = 15 * 60        # a job it is rendering with no word for this long is given up on
+MAX_FILE_BYTES = 150 * 1024 * 1024
+KEEP_PER_PROJECT = 8           # finished renders kept per project; older ones make room for new ones
+_SEEN: dict = {"at": 0.0, "version": None, "name": None}
+
+
+def worker_token() -> str:
+    return (os.getenv("BLENDER_WORKER_TOKEN") or "").strip()
+
+
+def remote_mode() -> bool:
+    """Whether new renders go to a render computer rather than this server's own Blender."""
+    mode = (os.getenv("BLENDER_MODE") or "").strip().lower()
+    if mode == "local" or not worker_token():
+        return False
+    return mode == "remote" or not blender_bin()
+
+
+def worker_status() -> dict:
+    ago = time.time() - _SEEN["at"] if _SEEN["at"] else None
+    return {"online": ago is not None and ago < WORKER_FRESH, "version": _SEEN["version"], "name": _SEEN["name"],
+            "last_seen_seconds": round(ago) if ago is not None else None}
+
+
+def _models():
+    import models                                        # the app's tables (imported late: main sets them up)
+    return models
+
+
+def _rrow(db, job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id or ""):
+        return None
+    return db.query(_models().BlenderRenderJob).filter_by(id=job_id).first()
+
+
+def _rjob(row) -> dict:
+    """The row's job record, given up on if its render computer went quiet mid-render."""
+    job = dict(row.job or {})
+    job["status"] = row.status
+    if row.status == "running" and time.time() - (row.updated or 0) > WORKER_SILENT:
+        job.update(status="failed", error="The render computer stopped answering partway through. Start it again.")
+    return job
+
+
+def _rsave(db, row, job: dict):
+    row.job = {k: v for k, v in job.items() if k != "_proc"}
+    row.status = job["status"]
+    row.updated = time.time()
+    db.commit()
+
+
+def _rfiles(db, job_id: str) -> set[str]:
+    F = _models().BlenderRenderFile
+    return {n for (n,) in db.query(F.name).filter(F.job_id == job_id).all()}
+
+
+def _rdelete(db, job_id: str):
+    m = _models()
+    db.query(m.BlenderRenderFile).filter(m.BlenderRenderFile.job_id == job_id).delete()
+    db.query(m.BlenderRenderJob).filter(m.BlenderRenderJob.id == job_id).delete()
+    db.commit()
+
+
+def public_remote(db, row) -> dict:
+    job = _rjob(row)
+    out = {k: v for k, v in job.items() if not k.startswith("_") and k not in ("owner", "log")}
+    have = _rfiles(db, row.id)
+    out["files"] = [{**r, "url": f"/api/blender/files/{row.id}/{r['file']}"} for r in job.get("results", [])
+                    if r["file"] in have]
+    out["remote"] = True
+    out["queue_position"] = 0
+    if job["status"] == "queued":
+        J = _models().BlenderRenderJob
+        out["queue_position"] = db.query(J).filter(J.status == "queued", J.created < row.created).count() + 1
+        out["current"] = "Waiting for the render computer"
+    if job["status"] == "failed" and job.get("log"):
+        out["detail"] = job["log"].splitlines()[-1][:300]
+    return out
+
+
+def start_remote_job(db, req: BlenderJob, owner_id: int, project_id: int) -> dict:
+    m = _models()
+    J = m.BlenderRenderJob
+    # make room: only the newest finished renders of a project are kept
+    old = (db.query(J).filter(J.owner_id == owner_id, J.project_id == project_id,
+                              J.status.in_(("done", "failed", "cancelled")))
+           .order_by(J.created.desc()).offset(KEEP_PER_PROJECT - 1).all())
+    for r in old:
+        _rdelete(db, r.id)
+    job_id = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory() as tmp:
+        scene = make_scene(req, tmp)
+        textures = {}
+        tdir = os.path.join(tmp, "textures")
+        for f in os.listdir(tdir):
+            with open(os.path.join(tdir, f), "rb") as fh:
+                textures[f"textures/{f}"] = base64.b64encode(fh.read()).decode()
+        with open(os.path.join(tmp, "scene.json")) as fh:
+            scene_text = fh.read()
+    now = time.time()
+    job = {"id": job_id, "owner": owner_id, "project": project_id, "status": "queued", "created": now,
+           "quality": req.quality, "time": req.time, "outputs": list(req.outputs), "plan": _plan(scene, req),
+           "percent": 0, "current": None, "results": [], "_done": {}, "_film_frames": {}}
+    row = J(id=job_id, owner_id=owner_id, project_id=project_id, status="queued", created=now, updated=now,
+            job=job, scene=scene_text, textures=textures)
+    db.add(row)
+    db.commit()
+    return public_remote(db, row)
+
+
+# what the render computer sends
+class Claim(BaseModel):
+    version: str | None = None
+    name: str | None = None
+
+class Events(BaseModel):
+    events: list[dict] = Field(default_factory=list)
+
+class Finish(BaseModel):
+    ok: bool
+    error: str | None = None
+    log: str | None = None
+
+def _range_response(data: bytes, media: str, headers: dict, range_header: str | None) -> Response:
+    """The file, or the part a video player asked for (Safari only plays films served in ranges)."""
+    size = len(data)
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (range_header or "").strip())
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start, end = int(m.group(1)), int(m.group(2)) if m.group(2) else size - 1
+        else:                                            # the last N bytes
+            start, end = max(0, size - int(m.group(2))), size - 1
+        end = min(end, size - 1)
+        if start <= end:
+            return Response(data[start:end + 1], status_code=206, media_type=media,
+                            headers={**headers, "Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"})
+    return Response(data, media_type=media, headers={**headers, "Accept-Ranges": "bytes"})
+
+
+# --------------------------------------------------------------------------------------------
 # routes
 # --------------------------------------------------------------------------------------------
 def make_router(get_db, get_current_user, owned_project) -> APIRouter:
@@ -448,9 +616,11 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
 
     @router.get("/api/blender/status")
     def status():
-        exe = blender_bin()
+        remote = remote_mode()
+        exe = None if remote else blender_bin()
         return {"server_render": bool(exe), "version": blender_version() if exe else None,
-                "busy": sum(1 for j in _JOBS.values() if j.get("status") in ("queued", "running"))}
+                "busy": sum(1 for j in _JOBS.values() if j.get("status") in ("queued", "running")),
+                "remote": remote, "worker": worker_status() if remote else None}
 
     @router.post("/api/projects/{project_id}/blender/package")
     def package(project_id: int, req: BlenderScene, db=Depends(get_db), user=Depends(get_current_user)):
@@ -463,14 +633,22 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
     @router.post("/api/projects/{project_id}/blender/jobs")
     def create_job(project_id: int, req: BlenderJob, db=Depends(get_db), user=Depends(get_current_user)):
         owned_project(project_id, db, user)
-        if not blender_bin():
+        remote = remote_mode()
+        if not remote and not blender_bin():
             raise HTTPException(status_code=503, detail="This server has no Blender. Download the Blender package "
                                                         "and render it on your own computer instead.")
         if not req.outputs:
             raise HTTPException(status_code=400, detail="Choose at least one thing to render.")
-        mine = [j for j in _JOBS.values() if j.get("owner") == user.id and j.get("status") in ("queued", "running")]
+        if remote:
+            J = _models().BlenderRenderJob
+            waiting = db.query(J).filter(J.owner_id == user.id, J.status.in_(("queued", "running"))).all()
+            mine = [r for r in waiting if _rjob(r)["status"] in ("queued", "running")]
+        else:
+            mine = [j for j in _JOBS.values() if j.get("owner") == user.id and j.get("status") in ("queued", "running")]
         if len(mine) >= 2:
             raise HTTPException(status_code=429, detail="Two renders are already waiting for you. Let one finish first.")
+        if remote:
+            return start_remote_job(db, req, user.id, project_id)
         return public(start_job(req, user.id, project_id))
 
     @router.get("/api/projects/{project_id}/blender/jobs")
@@ -482,17 +660,33 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
                 j = _load(name)
                 if j and j.get("owner") == user.id and j.get("project") == project_id:
                     jobs.append(public(j))
+        J = _models().BlenderRenderJob
+        for row in (db.query(J).filter(J.owner_id == user.id, J.project_id == project_id)
+                    .order_by(J.created.desc()).limit(12).all()):
+            jobs.append(public_remote(db, row))
         return sorted(jobs, key=lambda j: -j.get("created", 0))[:12]
 
     @router.get("/api/blender/jobs/{job_id}")
-    def get_job(job_id: str, user=Depends(get_current_user)):
+    def get_job(job_id: str, db=Depends(get_db), user=Depends(get_current_user)):
+        row = _rrow(db, job_id)
+        if row and row.owner_id == user.id:
+            return public_remote(db, row)
         job = _load(job_id)
         if not job or job.get("owner") != user.id:
             raise HTTPException(status_code=404, detail="Render not found")
         return public(job)
 
     @router.delete("/api/blender/jobs/{job_id}")
-    def cancel_job(job_id: str, user=Depends(get_current_user)):
+    def cancel_job(job_id: str, db=Depends(get_db), user=Depends(get_current_user)):
+        row = _rrow(db, job_id)
+        if row and row.owner_id == user.id:
+            job = _rjob(row)
+            if job["status"] in ("queued", "running"):   # the render computer stops at its next word
+                job.update(status="cancelled", finished=time.time())
+                _rsave(db, row, job)
+            else:
+                _rdelete(db, job_id)
+            return {"ok": True}
         job = _load(job_id)
         if not job or job.get("owner") != user.id:
             raise HTTPException(status_code=404, detail="Render not found")
@@ -512,15 +706,101 @@ def make_router(get_db, get_current_user, owned_project) -> APIRouter:
         return {"ok": True}
 
     @router.get("/api/blender/files/{job_id}/{name}")
-    def get_file(job_id: str, name: str):
-        if not re.fullmatch(r"[0-9a-f]{32}", job_id) or not re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", name) or ".." in name:
-            raise HTTPException(status_code=404, detail="Not found")
-        path = os.path.join(_job_dir(job_id), "renders", name)
-        if not os.path.isfile(path):
+    def get_file(job_id: str, name: str, db=Depends(get_db), range: str | None = Header(default=None)):
+        if not re.fullmatch(r"[0-9a-f]{32}", job_id) or not _safe_name(name):
             raise HTTPException(status_code=404, detail="Not found")
         media = {"jpg": "image/jpeg", "png": "image/png", "mp4": "video/mp4", "blend": "application/octet-stream"}
         ext = name.rsplit(".", 1)[-1].lower()
         headers = {"Content-Disposition": f'attachment; filename="{name}"'} if ext == "blend" else {}
-        return FileResponse(path, media_type=media.get(ext, "application/octet-stream"), headers=headers)
+        path = os.path.join(_job_dir(job_id), "renders", name)
+        if os.path.isfile(path):
+            return FileResponse(path, media_type=media.get(ext, "application/octet-stream"), headers=headers)
+        F = _models().BlenderRenderFile
+        f = db.query(F).filter(F.job_id == job_id, F.name == name).first()
+        if not f:
+            raise HTTPException(status_code=404, detail="Not found")
+        return _range_response(f.data, media.get(ext, "application/octet-stream"),
+                               {**headers, "Cache-Control": "private, max-age=86400"}, range)
+
+    # ---- the render computer's side ----
+    def worker(authorization: str | None = Header(default=None)):
+        token = worker_token()
+        given = (authorization or "").removeprefix("Bearer ").strip()
+        if not token or not hmac.compare_digest(given.encode(), token.encode()):
+            raise HTTPException(status_code=401, detail="Wrong or missing render computer token.")
+        if not remote_mode():
+            raise HTTPException(status_code=409, detail="This server renders with its own Blender (BLENDER_MODE=local).")
+
+    def worker_job(db, job_id: str):
+        row = _rrow(db, job_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="Render not found")
+        return row, _rjob(row)
+
+    @router.post("/api/blender/worker/claim", dependencies=[Depends(worker)])
+    def worker_claim(req: Claim, db=Depends(get_db)):
+        _SEEN.update(at=time.time(), version=(req.version or "")[:40] or None, name=(req.name or "")[:60] or None)
+        J = _models().BlenderRenderJob
+        for row in db.query(J).filter(J.status == "queued").order_by(J.created).limit(5).all():
+            # take it only if nobody else has (two render computers polling at once)
+            took = db.query(J).filter(J.id == row.id, J.status == "queued").update(
+                {"status": "running", "updated": time.time()}, synchronize_session=False)
+            db.commit()
+            if not took:
+                continue
+            db.refresh(row)
+            job = _rjob(row)
+            job.update(status="running", started=time.time(), current="Building the house in Blender")
+            _rsave(db, row, job)
+            with open(BUILD_SCRIPT) as fh:
+                script = fh.read()
+            return {"job": {"id": row.id, "args": script_args(job), "plan": job["plan"]},
+                    "scene": row.scene, "textures": row.textures or {}, "script": script}
+        return {"job": None}
+
+    @router.post("/api/blender/worker/jobs/{job_id}/events", dependencies=[Depends(worker)])
+    def worker_events(job_id: str, req: Events, db=Depends(get_db)):
+        _SEEN["at"] = time.time()
+        row, job = worker_job(db, job_id)
+        if job["status"] == "running":
+            for ev in req.events[:500]:
+                if isinstance(ev, dict):
+                    apply_event(job, ev)
+            _rsave(db, row, job)
+        return {"stop": job["status"] != "running"}
+
+    @router.put("/api/blender/worker/jobs/{job_id}/files/{name}", dependencies=[Depends(worker)])
+    async def worker_file(job_id: str, name: str, request: Request, db=Depends(get_db)):
+        _SEEN["at"] = time.time()
+        if not _safe_name(name):
+            raise HTTPException(status_code=400, detail="Bad file name")
+        row, job = worker_job(db, job_id)
+        data = await request.body()
+        if len(data) > MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail=f"{name} is over {MAX_FILE_BYTES // (1024 * 1024)} MB.")
+        F = _models().BlenderRenderFile
+        db.query(F).filter(F.job_id == job_id, F.name == name).delete()
+        db.add(F(job_id=job_id, name=name, data=data))
+        row.updated = time.time()
+        db.commit()
+        return {"stop": job["status"] != "running"}
+
+    @router.post("/api/blender/worker/jobs/{job_id}/finish", dependencies=[Depends(worker)])
+    def worker_finish(job_id: str, req: Finish, db=Depends(get_db)):
+        _SEEN["at"] = time.time()
+        row, job = worker_job(db, job_id)
+        if job["status"] == "running":
+            if req.ok:
+                job.update(status="done", percent=100, current=None)
+            else:
+                job.update(status="failed", error=(req.error or "Blender stopped with an error.")[:300],
+                           log=(req.log or "")[-4000:] or None)
+            job["finished"] = time.time()
+            _rsave(db, row, job)
+        return {"ok": True}
 
     return router
+
+
+def _safe_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", name or "")) and ".." not in name
