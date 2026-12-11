@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,22 @@ def blender_version(exe):
         return None
 
 
+def ssl_context():
+    """HTTPS certificates: python.org's Python on a Mac ships with none, so use certifi or the system's list."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        pass
+    for f in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if os.path.exists(f):
+            return ssl.create_default_context(cafile=f)
+    return ssl.create_default_context()
+
+
+CONTEXT = ssl_context()
+
+
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
@@ -63,7 +80,7 @@ class Server:
         req = urllib.request.Request(self.url + path, data=data, method=method, headers={
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/octet-stream" if raw is not None else "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=CONTEXT) as r:
             return json.loads(r.read() or b"{}")
 
     def retry(self, method, path, body=None, raw=None, tries=5, timeout=60):
