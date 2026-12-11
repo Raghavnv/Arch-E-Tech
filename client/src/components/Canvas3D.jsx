@@ -1856,7 +1856,7 @@ export default function Canvas3D({
       <Canvas
         key={glKey}
         dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
-        gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: isDay ? 1.0 : 0.85 }}
+        gl={{ antialias: true, reversedDepthBuffer: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: isDay ? 1.0 : 0.85 }}
         camera={{
           // the orbit camera stands back in proportion to the house, so small and large plans both fill the view
           position: walkthroughMode ? [bounds.centerX, PLAYER_HEIGHT, bounds.maxZ + 4]
@@ -1866,7 +1866,7 @@ export default function Canvas3D({
           near: 0.15,
           far: 600,
         }}
-        shadows="soft"
+        shadows="percentage"
         onCreated={watchContext}
       >
         <color attach="background" args={[bg]} />
@@ -2436,18 +2436,20 @@ function RaisedPlinth({ elements, holes, raise }) {
       const xs = [x + nx * w / 2, x - nx * w / 2, ax + nx * w / 2, ax - nx * w / 2], zs = [z + nz * w / 2, z - nz * w / 2, az + nz * w / 2, az - nz * w / 2];
       return { x: Math.min(...xs), z: Math.min(...zs), w: Math.max(...xs) - Math.min(...xs), d: Math.max(...zs) - Math.min(...zs) };
     };
-    const clear = (b) => !keepOut.some(h => boxHit(b, h)) && !rooms.some(r => boxHit(b, roomRect(r)));
+    const clear = (b) => !keepOut.some(h => boxHit(b, h)) && !rooms.some(r => boxHit(b, roomRect(r)))
+      && !podium.some(q => boxHit(b, { x: q.x + 0.05, z: q.z + 0.05, w: q.w - 0.1, d: q.d - 0.1 }));
     const flights = [];
-    const addFlight = (mx, mz, ox, oz, w, landing) => {
+    const addFlight = (mx, mz, ox, oz, w, landing, force = true) => {
       // straight out first; else turned along the wall, to whichever side is free
       const sx = mx + ox * landing, sz = mz + oz * landing;
-      if (clear(foot(sx, sz, ox, oz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 }); return; }
+      if (clear(foot(sx, sz, ox, oz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 }); return true; }
       for (const sgn of [1, -1]) {
         const tx = -oz * sgn, tz = ox * sgn;            // along the wall
         const cx = mx + ox * (landing - w / 2) + tx * (w / 2), cz = mz + oz * (landing - w / 2) + tz * (w / 2);
-        if (clear(foot(cx, cz, tx, tz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: sgn }); return; }
+        if (clear(foot(cx, cz, tx, tz, w, run))) { flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: sgn }); return true; }
       }
-      flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 });   // nothing better: straight out
+      if (force) flights.push({ x: mx, z: mz, ox, oz, w, landing, turn: 0 });   // nothing better: straight out
+      return force;
     };
     const indoor = rooms.filter(r => !OUTDOOR_AT_GROUND.has(r.kind));
     for (const d of ground.filter(e => e.type === 'door' && !e.garage)) {
@@ -2458,8 +2460,13 @@ function RaisedPlinth({ elements, holes, raise }) {
       const pIn = inside(mx + nx * 0.6, mz + nz * 0.6), qIn = inside(mx - nx * 0.6, mz - nz * 0.6);
       if (pIn === qIn) continue;                         // an inside door, or one onto a raised patio
       const ox = pIn ? -nx : nx, oz = pIn ? -nz : nz;
-      const ex = mx + ox * 0.8, ez = mz + oz * 0.8;
-      if (podium.some(q => ex > q.x && ex < q.x + q.w && ez > q.z && ez < q.z + q.d)) continue;   // out onto the terrace, level
+      // out onto the raised terrace, level: no steps (looked for anywhere in the 1.5 m in front of the door,
+      // with a little slack, so a terrace that starts just past the wall isn't missed and given buried steps)
+      const onPodium = [0.3, 0.6, 0.9, 1.2, 1.5].some(t => {
+        const ex = mx + ox * t, ez = mz + oz * t;
+        return podium.some(q => ex > q.x - 0.25 && ex < q.x + q.w + 0.25 && ez > q.z - 0.25 && ez < q.z + q.d + 0.25);
+      });
+      if (onPodium) continue;
       addFlight(mx + ox * 0.12, mz + oz * 0.12, ox, oz, Math.max(1.2, L + 0.4), 1.2);
     }
     // raised outdoor spaces: railings on their open edges, a gap and a flight down in the longest one
@@ -2469,21 +2476,44 @@ function RaisedPlinth({ elements, holes, raise }) {
     const bigPodium = podium.reduce((m, q) => (!m || q.w * q.d > m.w * m.d ? q : m), null);
     for (const dk of decks) {
       const q = dk.q;
-      const sides = [
+      // each side, walked every 25 cm: only the stretches with a drop beyond them get a railing (a side
+      // that is partly against the house or another piece of the terrace used to be railed all along,
+      // leaving rails standing across the middle of the terrace)
+      const sides = [];
+      for (const sd of [
         { a: [q.x, q.z], b: [q.x + q.w, q.z], o: [0, -1] }, { a: [q.x, q.z + q.d], b: [q.x + q.w, q.z + q.d], o: [0, 1] },
         { a: [q.x, q.z], b: [q.x, q.z + q.d], o: [-1, 0] }, { a: [q.x + q.w, q.z], b: [q.x + q.w, q.z + q.d], o: [1, 0] },
-      ].filter(sd => {
-        const mx = (sd.a[0] + sd.b[0]) / 2 + sd.o[0] * 0.3, mz = (sd.a[1] + sd.b[1]) / 2 + sd.o[1] * 0.3;
-        return !onDeck(mx, mz, dk);
-      });
-      const longest = sides.reduce((m, sd) => (Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]) > (m ? Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) : 0) ? sd : m), null);
-      for (const sd of sides) {
+      ]) {
         const len = Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]);
-        if (sd === longest && len > 2.0 && (dk.r || dk.q === bigPodium)) {   // one flight off the terrace, from its biggest piece
+        const ux = (sd.b[0] - sd.a[0]) / len, uz = (sd.b[1] - sd.a[1]) / len, step = 0.25, n = Math.max(1, Math.round(len / step));
+        let start = null;
+        for (let i = 0; i <= n; i++) {
+          const t = Math.min(len, (i + 0.5) * (len / n));
+          const open = i < n && !onDeck(sd.a[0] + ux * t + sd.o[0] * 0.3, sd.a[1] + uz * t + sd.o[1] * 0.3, dk);
+          if (open && start === null) start = i * (len / n);
+          if (!open && start !== null) {
+            const end = i * (len / n);
+            if (end - start > 0.4) sides.push({ a: [sd.a[0] + ux * start, sd.a[1] + uz * start], b: [sd.a[0] + ux * end, sd.a[1] + uz * end], o: sd.o });
+            start = null;
+          }
+        }
+      }
+      const lenOf = (sd) => Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]);
+      let down = null;                                  // one flight off the terrace, from its biggest piece
+      if (dk.r || dk.q === bigPodium) {
+        for (const sd of [...sides].sort((p, q2) => lenOf(q2) - lenOf(p))) {
+          const len = lenOf(sd);
+          if (len <= 2.0) break;
+          const ux = (sd.b[0] - sd.a[0]) / len, uz = (sd.b[1] - sd.a[1]) / len;
+          if (addFlight(sd.a[0] + ux * len / 2, sd.a[1] + uz * len / 2, sd.o[0], sd.o[1], 1.4, 0, false)) { down = sd; break; }
+        }
+      }
+      for (const sd of sides) {
+        const len = lenOf(sd);
+        if (sd === down) {
           const gap = 1.4, mid = len / 2, ux = (sd.b[0] - sd.a[0]) / len, uz = (sd.b[1] - sd.a[1]) / len;
           rails.push({ a: sd.a, b: [sd.a[0] + ux * (mid - gap / 2), sd.a[1] + uz * (mid - gap / 2)] });
           rails.push({ a: [sd.a[0] + ux * (mid + gap / 2), sd.a[1] + uz * (mid + gap / 2)], b: sd.b });
-          addFlight(sd.a[0] + ux * mid, sd.a[1] + uz * mid, sd.o[0], sd.o[1], gap, 0);
         } else {
           rails.push({ a: sd.a, b: sd.b });
         }

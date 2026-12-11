@@ -634,8 +634,8 @@ export default function ImmersiveView() {
         </div>
       ) : (
         // standing on the road, a little to one side, looking across at the house
-        <Canvas key={walking ? 'walk' : 'look'} shadows="soft" dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
-          gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: t.day ? 1.0 : 0.85 }} camera={{ position: [Math.max(6, site.W * 0.5), 5 + site.W * 0.08, site.D / 2 + 12 + Math.max(site.W, site.D) * 0.45], fov: walking ? 72 : 50, near: walking ? 0.05 : 0.3, far: 600 }}>
+        <Canvas key={walking ? 'walk' : 'look'} shadows="percentage" dpr={quality === 'fast' ? [1, 1.25] : [1, 2]}
+          gl={{ antialias: true, reversedDepthBuffer: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: t.day ? 1.0 : 0.85 }} camera={{ position: [Math.max(6, site.W * 0.5), 5 + site.W * 0.08, site.D / 2 + 12 + Math.max(site.W, site.D) * 0.45], fov: walking ? 72 : 50, near: walking ? 0.05 : 0.3, far: 600 }}>
           <color attach="background" args={[t.day ? fogColor : '#0b1020']} />
           <fog attach="fog" args={[fogColor, overcast ? 35 : 55, overcast ? 140 : 210]} />
           {t.day && (
